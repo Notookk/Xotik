@@ -16,8 +16,10 @@ from managers import (
     LOUDNESS_PRESETS,
 )
 
-# Import the live DSP state for accurate values
-from managers.stream_manager import HP_FREQ, PK_GAIN_DB, echo_gain, loudness_mode
+# Import the live DSP module for accurate values. The values must be read
+# through the module (sm.X) at call time: importing them directly copies a
+# frozen snapshot, which made the +/- buttons appear dead.
+from managers import stream_manager as sm
 
 # Import __main__ for the ghost client (used by stop-and-leave)
 import __main__
@@ -26,11 +28,6 @@ import __main__
 from clients import xotik_bot
 from telethon import events
 from telethon.tl.custom import Button
-
-# Live FX state (values live in stream_manager; here we track for labels)
-fx = {
-    "loud": loudness_mode,
-}
 
 # Step sizes and limits
 BASS_STEP = 10      # Hz per tap
@@ -42,18 +39,18 @@ PRES_STEP = 1       # dB per tap
 def panel_keyboard():
     boost_label = "ON" if relay_state["boost"] else "OFF"
     return [
-        [Button.inline(f"Loudness: {fx['loud']}", b'fx:loud:cycle')],
+        [Button.inline(f"Loudness: {sm.loudness_mode}", b'fx:loud:cycle')],
         [Button.inline("Bass Cut (Hz)", b'fx:none'),
          Button.inline("−", b'fx:bass:-'),
-         Button.inline(f"{int(HP_FREQ)}", b'fx:none'),
+         Button.inline(f"{int(sm.HP_FREQ)}", b'fx:none'),
          Button.inline("+", b'fx:bass:+')],
         [Button.inline("Presence (dB)", b'fx:none'),
          Button.inline("−", b'fx:pres:-'),
-         Button.inline(f"{int(PK_GAIN_DB)}", b'fx:none'),
+         Button.inline(f"{int(sm.PK_GAIN_DB)}", b'fx:none'),
          Button.inline("+", b'fx:pres:+')],
         [Button.inline("Echo (0-0.9)", b'fx:none'),
          Button.inline("−", b'fx:echo:-'),
-         Button.inline(f"{echo_gain:.2f}", b'fx:none'),
+         Button.inline(f"{sm.echo_gain:.2f}", b'fx:none'),
          Button.inline("+", b'fx:echo:+')],
         [Button.inline(f"Boost: {boost_label}", b'fx:boost')],
         [Button.inline("⏹ Stop Relay & Leave", b'fx:stop')],
@@ -64,10 +61,10 @@ def panel_keyboard():
 def panel_text():
     return (
         "🎚 Relay FX Panel\n\n"
-        f"Loudness preset: {fx['loud']}\n"
-        f"Bass Cut: {int(HP_FREQ)} Hz  (higher = thinner/harder)\n"
-        f"Presence: {int(PK_GAIN_DB)} dB  (more = more midrange bite)\n"
-        f"Echo: {echo_gain:.2f}  (0 = off, max 0.9)\n"
+        f"Loudness preset: {sm.loudness_mode}\n"
+        f"Bass Cut: {int(sm.HP_FREQ)} Hz  (higher = thinner/harder)\n"
+        f"Presence: {int(sm.PK_GAIN_DB)} dB  (more = more midrange bite)\n"
+        f"Echo: {sm.echo_gain:.2f}  (0 = off, max 0.9)\n"
         f"Boost: {'ON' if relay_state['boost'] else 'OFF'}\n\n"
         "Use − / + to fine-tune. Changes apply to the next audio frames."
     )
@@ -88,29 +85,29 @@ async def fx_panel(event):
     data = event.data.decode() if isinstance(event.data, bytes) else str(event.data)
 
     # Inert buttons
-    if data == b'fx:none' if isinstance(data, bytes) else data == 'fx:none':
+    if data == 'fx:none':
         await event.answer()
         return
 
     if data == 'fx:loud:cycle':
         modes = list(LOUDNESS_PRESETS.keys())
-        fx["loud"] = modes[(modes.index(fx["loud"]) + 1) % len(modes)]
-        set_loudness(fx["loud"])
+        loud = modes[(modes.index(sm.loudness_mode) + 1) % len(modes)]
+        set_loudness(loud)
 
     elif data == 'fx:bass:+':
-        set_bass(HP_FREQ + BASS_STEP)
+        set_bass(sm.HP_FREQ + BASS_STEP)
     elif data == 'fx:bass:-':
-        set_bass(HP_FREQ - BASS_STEP)
+        set_bass(sm.HP_FREQ - BASS_STEP)
 
     elif data == 'fx:pres:+':
-        set_presence(PK_GAIN_DB + PRES_STEP)
+        set_presence(sm.PK_GAIN_DB + PRES_STEP)
     elif data == 'fx:pres:-':
-        set_presence(PK_GAIN_DB - PRES_STEP)
+        set_presence(sm.PK_GAIN_DB - PRES_STEP)
 
     elif data == 'fx:echo:+':
-        set_echo(echo_gain + ECHO_STEP)
+        set_echo(sm.echo_gain + ECHO_STEP)
     elif data == 'fx:echo:-':
-        set_echo(echo_gain - ECHO_STEP)
+        set_echo(sm.echo_gain - ECHO_STEP)
 
     # Toggle boost
     elif data == 'fx:boost':

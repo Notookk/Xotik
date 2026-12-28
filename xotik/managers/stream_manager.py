@@ -58,10 +58,11 @@ filter_state = {
 # accepted by the user). The waveform is driven to a near-square shape:
 # RMS approaches the int16 ceiling (32767) where nothing can be louder.
 TARGET_RMS = 20000.0         # pre-saturation drive level (into the saturator)
-MAX_GAIN = 10 ** (46 / 20)   # up to +46 dB for very quiet mics
+MAX_GAIN = 10 ** (30 / 20)   # +30 dB ceiling: the relay source is already a
+                             # mixed VC feed; more headroom only pumps onsets
 MIN_GAIN = 1.0               # never cut below unity
-ATTACK = 0.6                 # gain moves DOWN fast (loud speech caught quickly)
-RELEASE = 0.55               # fast recovery so quiet words are not dropped
+ATTACK = 0.85                # gain moves DOWN almost instantly (no onset blast)
+RELEASE = 0.5                # gain recovers in ~2 frames, but never on silence
 SAT_POINT = 6000.0           # extreme saturation: near-square waveform
 FS = 48000                   # frame sample rate (Telegram VC standard)
 
@@ -191,19 +192,32 @@ def boost(samples):
     # Measure the frame loudness (RMS)
     rms = sqrt(mean(x * x)) + 1.0
 
-    # Desired gain to reach the target level
-    desired = clip(TARGET_RMS / rms, MIN_GAIN, MAX_GAIN)
+    # Freeze the gain during near-silence: ramping it up on quiet frames
+    # meant every word onset started with an amplified noise blast, which
+    # listeners heard as the voice cutting in and out.
+    if rms > 40.0:
+        # Desired gain to reach the target level
+        desired = clip(TARGET_RMS / rms, MIN_GAIN, MAX_GAIN)
 
-    # Smooth the gain: fast attack down, slow release up
+        # Smooth the gain: near-instant attack down, quick recovery up
+        g = agc_state["gain"]
+        if desired < g:
+            g += (desired - g) * ATTACK
+        else:
+            g += (desired - g) * RELEASE
+        agc_state["gain"] = g
+
     g = agc_state["gain"]
-    if desired < g:
-        g += (desired - g) * ATTACK
-    else:
-        g += (desired - g) * RELEASE
-    agc_state["gain"] = g
 
     # Apply the adaptive gain
     x *= g
+
+    # Per-frame peak limiter: no matter what the AGC did, this frame's peak
+    # never exceeds a safe drive level. Kills the click/blast artifacts on
+    # word onsets and overlapping speakers before saturation.
+    peak = float(max(abs(x.max()), abs(x.min())))
+    if peak > 22000.0:
+        x *= 22000.0 / peak
 
     # Feedback echo (if enabled): the voice doubles over itself at 150 ms,
     # raising RMS and perceived size/loudness before saturation
@@ -269,6 +283,10 @@ def init_stream_handler(ghost):
                 return
 
             try:
+                # Skip empty frame batches
+                if not update.frames:
+                    return
+
                 # Create buffer for mixed audio in int32 so overlapping
                 # speakers cannot overflow/wrap int16 (click fix)
                 mixed = zeros(len(update.frames[0].frame) // 2, dtype=int32)
@@ -283,7 +301,9 @@ def init_stream_handler(ghost):
 
                 # Apply boost if enabled
                 if relay_state["boost"]:
-                    mixed = boost(mixed.astype(int16))
+                    # int32 straight into boost: converting to int16 here
+                    # wrapped on speaker overlap and caused hard clicks
+                    mixed = boost(mixed)
 
                 # Safety clip on the unboosted path too
                 else:
