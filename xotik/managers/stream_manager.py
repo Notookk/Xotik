@@ -397,6 +397,9 @@ def start_relay(source, target):
         print("start_relay rejected: source == target")
         return False
     relay_state["active"] = True
+    # Boost ON from the start: previously the relay ran raw until the
+    # Boost button was tapped, so new DSP tuning appeared to "do nothing"
+    relay_state["boost"] = True
     # Normalize ids to str so the frame comparison below can never fail
     # on an int-vs-str mismatch and silently drop every frame
     relay_state["source"] = str(int(str(source).strip()))

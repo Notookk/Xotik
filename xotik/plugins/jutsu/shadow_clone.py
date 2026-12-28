@@ -4,6 +4,9 @@ from core import XotikBot, handler
 # Import relay control functions and the engine stack
 from managers import start_relay, stop_relay, toggle_boost, stack
 
+# Import relay state to force boost on with /relayboost
+from managers import relay_state
+
 # Import asyncio sleep for the sequential leave calls
 from asyncio import sleep
 
@@ -89,17 +92,14 @@ async def live_vc_fight(event):
     await show_fx_panel(event)
 
 
-# Bot command: /relayboost — toggle extra boost on the live relay
+# Bot command: /relayboost — make sure boost is ON for the live relay
+# (boost is enabled automatically by /relay; use the panel's Boost button
+# to switch it off/on while the relay is running)
 @XotikBot(pattern=rf"^\{handler}relayboost(?![A-Za-z])")
 async def live_boost(event):
-    # Toggle boost state
-    state = toggle_boost()
-    if state:
-        # Notify current boost status
-        await event.reply("Relay Boost Activated")
-    else:
-        # Notify current boost status
-        await event.reply("Relay Boost Disabled")
+    # Turn boost on (idempotent)
+    relay_state["boost"] = True
+    await event.reply("Relay Boost Activated")
 
 
 # Bot command: /relaystop — stop the live relay
