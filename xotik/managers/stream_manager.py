@@ -72,10 +72,10 @@ GATE_RMS = 40.0              # frames quieter than this are true silence (no his
 # 2) Two presence peaks in 2.5-4.5 kHz: the equal-loudness curves peak
 #    there (the ear weighs 3 kHz several dB above 1 kHz at equal amplitude)
 #    and tiny phone speakers are most efficient in 1-3 kHz
-HP_FREQ = 200.0              # phone speakers radiate almost nothing below
-                             # this; bass only steals AGC drive (20-400 Hz)
+HP_FREQ = 120.0              # keep chest in the voice; going lower wastes
+                             # speaker energy, going higher sounds childlike
 PK_FREQ = 3000.0             # primary presence band (ear sensitivity peak)
-PK_GAIN_DB = 10.0            # presence boost in dB (settable 0-14)
+PK_GAIN_DB = 7.0             # presence boost in dB (settable 0-14)
 PK_Q = 0.7                   # broad: covers ~1.5-5 kHz
 PK2_FREQ = 4200.0            # secondary "bite" band (3.5-5 kHz)
 PK2_GAIN_DB = 6.0            # follows the presence knob, fixed ratio 0.6x
