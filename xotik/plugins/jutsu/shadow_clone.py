@@ -16,6 +16,9 @@ from pytgcalls.types import MediaStream, ExternalMedia, RecordStream
 # Import audio configuration parameters
 from pytgcalls.types.raw import AudioParameters
 
+# Import the FX panel
+from xotik.plugins.jutsu.relay_panel import show_fx_panel
+
 
 # Bot command: /relay <source_chat_id> <target_chat_id>
 # Live relay: records source VC frames and re-sends them into the target VC.
@@ -71,9 +74,12 @@ async def live_vc_fight(event):
     __main__.relay_target = target
 
     # Confirm relay activation
-    await event.reply(
+    panel = await event.reply(
         f"Live Relay Activated\n\nSource: `{source}`\nTarget: `{target}`"
     )
+
+    # Show the live FX control panel (loudness / bass / echo / boost / stop)
+    await show_fx_panel(event)
 
 
 # Bot command: /relayboost — toggle extra boost on the live relay

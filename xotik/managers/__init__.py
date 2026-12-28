@@ -12,3 +12,12 @@ from .stream_manager import (
     stack,
     play_on_stack
 )
+from .stream_manager import (
+    relay_state,
+    loudness_mode,
+    echo_gain,
+    set_loudness,
+    set_bass,
+    set_echo,
+    LOUDNESS_PRESETS,
+)

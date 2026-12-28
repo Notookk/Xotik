@@ -3,7 +3,7 @@ from pytgcalls.types import StreamEnded, StreamFrames, Device
 
 # Import numpy and math utilities for audio processing
 import math
-from numpy import float32, int32, int16, zeros, frombuffer, mean, sqrt, clip, tanh
+from numpy import float32, int32, int16, zeros, frombuffer, mean, sqrt, clip, tanh, arange as np_arange
 
 # Store active streams (chat_id: audio_path)
 active_streams = {}
@@ -75,6 +75,23 @@ PK_FREQ = 1800.0             # presence band center
 PK_GAIN_DB = 8.0             # presence boost in dB
 PK_Q = 0.9                   # bandwidth of the presence peak
 
+# Live FX controls (changed from the bot's button panel at runtime)
+LOUDNESS_PRESETS = {
+    "NORMAL": {"target": 14000.0, "sat": 12000.0},
+    "HEAVY":  {"target": 20000.0, "sat": 6000.0},
+    "PEAK":   {"target": 26000.0, "sat": 3500.0},
+}
+loudness_mode = "HEAVY"
+
+# Echo settings: 0 = off. Echo is a feedback delay that doubles the voice
+# over itself, which raises perceived loudness and RMS.
+echo_gain = 0.0              # feedback amount (0 = off, 0.6 = heavy)
+ECHO_DELAY = 7200            # 150 ms at 48 kHz
+
+# Echo delay buffer (1 second of mono audio at 48 kHz)
+echo_buffer = zeros(48000, dtype=float32)
+echo_pos = 0
+
 
 # Biquad coefficient helpers (RBJ audio EQ cookbook)
 def _hp_coeffs():
@@ -111,6 +128,29 @@ def _biquad(x, coeffs, state):
         x2 = x1; x1 = x[i]; y2 = y1; y1 = yi
     state["x1"] = x1; state["x2"] = x2; state["y1"] = y1; state["y2"] = y2
     return y
+
+
+# --- Live FX setters (called from the bot's button panel) ---
+
+# Set the loudness preset: PEAK drives the waveform hardest
+def set_loudness(mode):
+    global loudness_mode, TARGET_RMS, SAT_POINT
+    if mode in LOUDNESS_PRESETS:
+        loudness_mode = mode
+        TARGET_RMS = LOUDNESS_PRESETS[mode]["target"]
+        SAT_POINT = LOUDNESS_PRESETS[mode]["sat"]
+
+
+# Set the bass-cut corner: higher = thinner, harder, more "shouty" sound
+def set_bass(hz):
+    global HP_FREQ
+    HP_FREQ = float(hz)
+
+
+# Set the echo amount: 0 disables it
+def set_echo(gain):
+    global echo_gain
+    echo_gain = float(gain)
 
 
 # Presence emphasis: rumble high-pass + presence peak, with persistent state.
@@ -158,6 +198,17 @@ def boost(samples):
     # Apply the adaptive gain
     x *= g
 
+    # Feedback echo (if enabled): the voice doubles over itself at 150 ms,
+    # raising RMS and perceived size/loudness before saturation
+    global echo_pos
+    if echo_gain > 0.0:
+        n = len(x)
+        idx = (echo_pos + np_arange(n)) % 48000
+        read_idx = (idx - ECHO_DELAY) % 48000
+        x += echo_buffer[read_idx] * echo_gain
+        echo_buffer[idx] = x
+        echo_pos = int((echo_pos + n) % 48000)
+
     # Extreme soft saturation: drives every sample to the rails
     # (near-square wave = the maximum RMS a waveform can carry)
     x = tanh(x / SAT_POINT) * 32767.0
@@ -171,9 +222,12 @@ def boost(samples):
 
 # Reset the AGC and filter state (called when a relay starts or stops)
 def reset_boost_state():
+    global echo_pos
     agc_state["gain"] = 1.0
     filter_state["hp"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
     filter_state["pk"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
+    echo_buffer[:] = 0.0
+    echo_pos = 0
 
 
 # Initialize stream update handler
