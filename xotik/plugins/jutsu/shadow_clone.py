@@ -4,6 +4,9 @@ from core import XotikBot, handler
 # Import relay control functions and the engine stack
 from managers import start_relay, stop_relay, toggle_boost, stack
 
+# Import asyncio sleep for the sequential leave calls
+from asyncio import sleep
+
 # Import __main__ module to access global ghost client
 import __main__
 
@@ -63,6 +66,10 @@ async def live_vc_fight(event):
     # Activate relay between source and target
     start_relay(source, target)
 
+    # Remember the chats on __main__ so /relaystop knows what to leave
+    __main__.relay_source = source
+    __main__.relay_target = target
+
     # Confirm relay activation
     await event.reply(
         f"Live Relay Activated\n\nSource: `{source}`\nTarget: `{target}`"
@@ -85,8 +92,40 @@ async def live_boost(event):
 # Bot command: /relaystop — stop the live relay
 @XotikBot(pattern=rf"^\{handler}relaystop(?![A-Za-z])")
 async def stop_live(event):
+    # Get ghost client instance
+    ghost = getattr(__main__, "ghost", None)
+
+    # Get the relay's source/target before stopping it
+    source = getattr(__main__, "relay_source", None)
+    target = getattr(__main__, "relay_target", None)
+
     # Stop active relay
     stop_relay()
 
+    # Leave every voice call the account joined for the relay.
+    # Without this the account stays silently connected in both VCs.
+    left = []
+    if ghost is not None:
+        for chat in (source, target):
+            if chat is None:
+                continue
+            try:
+                await ghost.leave_call(chat)
+                left.append(str(chat))
+            except Exception as e:
+                # A failed leave must not abort the others
+                print("Relay leave error:", e)
+            await sleep(0.3)
+
+        # Also remove any stacked engines from the target call
+        for engine in stack:
+            try:
+                await engine.leave_call(target)
+            except Exception as e:
+                print("Stack leave error:", e)
+
     # Confirm relay stopped
-    await event.reply("Live Relay Stopped")
+    if left:
+        await event.reply(f"Live Relay Stopped\nLeft VCs: `{', '.join(left)}`")
+    else:
+        await event.reply("Live Relay Stopped")

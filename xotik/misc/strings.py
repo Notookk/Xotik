@@ -26,12 +26,12 @@ def get_alive_text(first_name):
     # Return the alive message
     return alive_text
 
-# Generate Jutsu menu text
+# Generate Voice Tools menu text
 def jutsu_menu_text():
     # Construct the menu text content
     jutsu_text = (
-        f"Xotik\nVersion: {__version__}\nCategory: Jutsu\n\n"
-        "The usage of all features in the Jutsu category is documented here."
+        f"Xotik\nVersion: {__version__}\nCategory: Voice Tools\n\n"
+        "The usage of all voice features is documented here."
     )
 
     # Return the menu text
@@ -42,7 +42,7 @@ def default_menu_text():
     # Construct the menu text content
     default_text = (
         f"Xotik\nVersion: {__version__}\nCategory: Default\n\n"
-        "The usage of all features in the Default category is documented here."
+        "General status commands are documented here."
     )
 
     # Return the menu text

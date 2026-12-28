@@ -4,31 +4,31 @@ from telethon.tl.custom import Button
 # Main categories menu buttons
 categories_menu = [
     [
-        Button.inline("🪄 Jutsu", b'jutsu'),
-        Button.inline("🧩 Default", b'default'),
-        Button.inline("🤖 System", b'system')
+        Button.inline("🔊 Voice Tools", b'jutsu'),
+        Button.inline("ℹ️ General", b'default'),
+        Button.inline("⚙️ System", b'system')
     ]
 ]
 
-# Jutsu menu buttons
+# Voice Tools menu buttons (button data keys stay unchanged, only labels rename)
 jutsu_menu = [
     [
-        Button.inline("Rasengan", b'rasengan'),
-        Button.inline("Genjutsu", b'genjutsu')
+        Button.inline("Audio Boost", b'rasengan'),
+        Button.inline("Loop Mute", b'genjutsu')
     ],
     [
-        Button.inline("Noroi", b'noroi'),
-        Button.inline("Byakugan", b'byakugan')
+        Button.inline("VC Loop", b'noroi'),
+        Button.inline("VC Server IP", b'byakugan')
     ],
     [
-        Button.inline("Shadow Clone", b'shadow_clone')
+        Button.inline("Live Relay", b'shadow_clone')
     ],
     [
         Button.inline("Main Menu", b'main_menu')
     ]
 ]
 
-# Button to return to the jutsu menu
+# Button to return to the Voice Tools menu
 return_to_the_jutsu_menu = [
     [
         Button.inline("Back", b'back_to_the_jutsu')

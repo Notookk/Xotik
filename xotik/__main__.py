@@ -61,6 +61,10 @@ path.insert(0, package_dir)
 ghost = None
 shadow = None
 
+# Chats the account joined for the active relay (used by /relaystop)
+relay_source = None
+relay_target = None
+
 # Async loading animation with spinner
 async def loading(text, duration=2):
     # Spinner frames for animation
