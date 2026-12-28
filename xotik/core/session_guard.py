@@ -1,3 +1,6 @@
+# Import async sleep for the monitor interval
+from asyncio import sleep
+
 # Import request to get active sessions
 from telethon.tl.functions.account import GetAuthorizationsRequest
 
