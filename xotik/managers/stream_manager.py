@@ -61,7 +61,7 @@ TARGET_RMS = 20000.0         # pre-saturation drive level (into the saturator)
 MAX_GAIN = 10 ** (46 / 20)   # up to +46 dB for very quiet mics
 MIN_GAIN = 1.0               # never cut below unity
 ATTACK = 0.6                 # gain moves DOWN fast (loud speech caught quickly)
-RELEASE = 0.2                # gain recovers within ~5 frames (~100 ms)
+RELEASE = 0.55               # fast recovery so quiet words are not dropped
 SAT_POINT = 6000.0           # extreme saturation: near-square waveform
 FS = 48000                   # frame sample rate (Telegram VC standard)
 
@@ -70,16 +70,17 @@ FS = 48000                   # frame sample rate (Telegram VC standard)
 #    Opus bits and eats the saturation headroom
 # 2) Peak boost around 1.8 kHz (the presence band): energy here reads as
 #    "louder" on phone speakers and to the human ear at the same RMS
-HP_FREQ = 80.0               # rumble high-pass corner
+HP_FREQ = 60.0               # rumble high-pass corner (settable 20-400 Hz)
 PK_FREQ = 1800.0             # presence band center
-PK_GAIN_DB = 8.0             # presence boost in dB
+PK_GAIN_DB = 8.0             # presence boost in dB (settable 0-14)
 PK_Q = 0.9                   # bandwidth of the presence peak
 
 # Live FX controls (changed from the bot's button panel at runtime)
 LOUDNESS_PRESETS = {
-    "NORMAL": {"target": 14000.0, "sat": 12000.0},
-    "HEAVY":  {"target": 20000.0, "sat": 6000.0},
-    "PEAK":   {"target": 26000.0, "sat": 3500.0},
+    "NORMAL": {"target": 16000.0, "sat": 10000.0},
+    "HEAVY":  {"target": 22000.0, "sat": 5000.0},
+    "PEAK":   {"target": 30000.0, "sat": 2500.0},
+    "GOD":    {"target": 40000.0, "sat": 900.0},
 }
 loudness_mode = "HEAVY"
 
@@ -144,13 +145,19 @@ def set_loudness(mode):
 # Set the bass-cut corner: higher = thinner, harder, more "shouty" sound
 def set_bass(hz):
     global HP_FREQ
-    HP_FREQ = float(hz)
+    HP_FREQ = float(min(400.0, max(20.0, hz)))
 
 
 # Set the echo amount: 0 disables it
 def set_echo(gain):
     global echo_gain
-    echo_gain = float(gain)
+    echo_gain = float(min(0.9, max(0.0, gain)))
+
+
+# Set the presence boost in dB: more = more cutting midrange bite
+def set_presence(db):
+    global PK_GAIN_DB
+    PK_GAIN_DB = float(min(14.0, max(0.0, db)))
 
 
 # Presence emphasis: rumble high-pass + presence peak, with persistent state.

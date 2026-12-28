@@ -1,5 +1,6 @@
 # Live relay FX panel: inline buttons to control loudness, bass cut,
-# echo and boost while the relay is running.
+# presence and echo while the relay is running. Every button shows the
+# current numeric value and the message text is re-rendered on each change.
 from core import owner
 
 # Import relay control functions and FX setters
@@ -10,9 +11,13 @@ from managers import (
     set_loudness,
     set_bass,
     set_echo,
+    set_presence,
     stack,
     LOUDNESS_PRESETS,
 )
+
+# Import the live DSP state for accurate values
+from managers.stream_manager import HP_FREQ, PK_GAIN_DB, echo_gain, loudness_mode
 
 # Import __main__ for the ghost client (used by stop-and-leave)
 import __main__
@@ -22,38 +27,49 @@ from clients import xotik_bot
 from telethon import events
 from telethon.tl.custom import Button
 
-# Live FX state mirrors (kept here for labels; setters live in stream_manager)
+# Live FX state (values live in stream_manager; here we track for labels)
 fx = {
-    "loud": "HEAVY",         # NORMAL / HEAVY / PEAK (default preset)
-    "bass": 0,               # 0 = off, 1 = medium (130 Hz), 2 = high (260 Hz)
-    "echo": 0,               # 0 = off, 1 = light (0.35), 2 = heavy (0.6)
+    "loud": loudness_mode,
 }
 
-BASS_HZ = [60, 130, 260]
-ECHO_GAIN = [0.0, 0.35, 0.6]
+# Step sizes and limits
+BASS_STEP = 10      # Hz per tap
+ECHO_STEP = 0.05    # per tap
+PRES_STEP = 1       # dB per tap
 
 
-# Build the panel keyboard with current state in the labels
+# Build the panel keyboard. + / - rows under each control.
 def panel_keyboard():
     boost_label = "ON" if relay_state["boost"] else "OFF"
     return [
-        [Button.inline(f"Loudness: {fx['loud']}", b'fx:loud')],
-        [Button.inline(f"Bass Cut: {['Off','Med','High'][fx['bass']]}", b'fx:bass')],
-        [Button.inline(f"Echo: {['Off','Light','Heavy'][fx['echo']]}", b'fx:echo')],
+        [Button.inline(f"Loudness: {fx['loud']}", b'fx:loud:cycle')],
+        [Button.inline("Bass Cut (Hz)", b'fx:none'),
+         Button.inline("−", b'fx:bass:-'),
+         Button.inline(f"{int(HP_FREQ)}", b'fx:none'),
+         Button.inline("+", b'fx:bass:+')],
+        [Button.inline("Presence (dB)", b'fx:none'),
+         Button.inline("−", b'fx:pres:-'),
+         Button.inline(f"{int(PK_GAIN_DB)}", b'fx:none'),
+         Button.inline("+", b'fx:pres:+')],
+        [Button.inline("Echo (0-0.9)", b'fx:none'),
+         Button.inline("−", b'fx:echo:-'),
+         Button.inline(f"{echo_gain:.2f}", b'fx:none'),
+         Button.inline("+", b'fx:echo:+')],
         [Button.inline(f"Boost: {boost_label}", b'fx:boost')],
         [Button.inline("⏹ Stop Relay & Leave", b'fx:stop')],
     ]
 
 
-# Build the panel text with current state
+# Build the panel text with the live numeric values
 def panel_text():
     return (
         "🎚 Relay FX Panel\n\n"
-        f"Loudness: {fx['loud']}\n"
-        f"Bass Cut: {['Off (60 Hz)','Med (130 Hz)','High (260 Hz)'][fx['bass']]}\n"
-        f"Echo: {['Off','Light (0.35)','Heavy (0.6)'][fx['echo']]}\n"
+        f"Loudness preset: {fx['loud']}\n"
+        f"Bass Cut: {int(HP_FREQ)} Hz  (higher = thinner/harder)\n"
+        f"Presence: {int(PK_GAIN_DB)} dB  (more = more midrange bite)\n"
+        f"Echo: {echo_gain:.2f}  (0 = off, max 0.9)\n"
         f"Boost: {'ON' if relay_state['boost'] else 'OFF'}\n\n"
-        "Tap a control to change it. Changes apply to the next audio frames."
+        "Use − / + to fine-tune. Changes apply to the next audio frames."
     )
 
 
@@ -69,30 +85,39 @@ async def fx_panel(event):
     if event.original_update.user_id != owner:
         return
 
-    data = event.data
+    data = event.data.decode() if isinstance(event.data, bytes) else str(event.data)
 
-    # Cycle loudness preset
-    if data == b'fx:loud':
+    # Inert buttons
+    if data == b'fx:none' if isinstance(data, bytes) else data == 'fx:none':
+        await event.answer()
+        return
+
+    if data == 'fx:loud:cycle':
         modes = list(LOUDNESS_PRESETS.keys())
         fx["loud"] = modes[(modes.index(fx["loud"]) + 1) % len(modes)]
         set_loudness(fx["loud"])
 
-    # Cycle bass cut
-    elif data == b'fx:bass':
-        fx["bass"] = (fx["bass"] + 1) % 3
-        set_bass(BASS_HZ[fx["bass"]])
+    elif data == 'fx:bass:+':
+        set_bass(HP_FREQ + BASS_STEP)
+    elif data == 'fx:bass:-':
+        set_bass(HP_FREQ - BASS_STEP)
 
-    # Cycle echo
-    elif data == b'fx:echo':
-        fx["echo"] = (fx["echo"] + 1) % 3
-        set_echo(ECHO_GAIN[fx["echo"]])
+    elif data == 'fx:pres:+':
+        set_presence(PK_GAIN_DB + PRES_STEP)
+    elif data == 'fx:pres:-':
+        set_presence(PK_GAIN_DB - PRES_STEP)
+
+    elif data == 'fx:echo:+':
+        set_echo(echo_gain + ECHO_STEP)
+    elif data == 'fx:echo:-':
+        set_echo(echo_gain - ECHO_STEP)
 
     # Toggle boost
-    elif data == b'fx:boost':
+    elif data == 'fx:boost':
         toggle_boost()
 
     # Stop the relay and leave all VCs
-    elif data == b'fx:stop':
+    elif data == 'fx:stop':
         ghost = getattr(__main__, "ghost", None)
         source = getattr(__main__, "relay_source", None)
         target = getattr(__main__, "relay_target", None)
