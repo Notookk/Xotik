@@ -51,7 +51,9 @@ async def live_vc_fight(event):
     await event.reply("Establishing relay...")
 
     # Define audio parameters
-    AUDIO = AudioParameters(bitrate=48000, channels=2)
+    # 64 kbps Opus: heavy saturation puts dense harmonic content in 2-5 kHz
+    # which low-bitrate Opus smears away; give the encoder room to keep it
+    AUDIO = AudioParameters(bitrate=64000, channels=2)
 
     try:
         # Start audio stream and recording on source

@@ -3,7 +3,7 @@ from pytgcalls.types import StreamEnded, StreamFrames, Device
 
 # Import numpy and math utilities for audio processing
 import math
-from numpy import float32, int32, int16, zeros, frombuffer, mean, sqrt, clip, tanh, arange as np_arange
+from numpy import float32, int32, int16, zeros, frombuffer, mean, sqrt, clip, tanh, where, arange as np_arange
 
 # Store active streams (chat_id: audio_path)
 active_streams = {}
@@ -51,7 +51,8 @@ agc_state = {
 # Filter state for the presence emphasis (persistent across frames)
 filter_state = {
     "hp": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0},   # rumble HP
-    "pk": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}    # presence peak
+    "pk": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0},   # presence peak
+    "pk2": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}   # bite peak
 }
 
 # Boost tuning constants - ABSOLUTE MAXIMUM configuration (heavy distortion
@@ -61,20 +62,24 @@ TARGET_RMS = 20000.0         # pre-saturation drive level (into the saturator)
 MAX_GAIN = 10 ** (30 / 20)   # +30 dB ceiling: the relay source is already a
                              # mixed VC feed; more headroom only pumps onsets
 MIN_GAIN = 1.0               # never cut below unity
-ATTACK = 0.85                # gain moves DOWN almost instantly (no onset blast)
-RELEASE = 0.5                # gain recovers in ~2 frames, but never on silence
 SAT_POINT = 6000.0           # extreme saturation: near-square waveform
 FS = 48000                   # frame sample rate (Telegram VC standard)
+GATE_RMS = 40.0              # frames quieter than this are true silence (no hiss)
 
 # Presence emphasis tuning (perceived loudness, not amplitude):
 # 1) Remove sub-80 Hz rumble: phone speakers cannot reproduce it, it wastes
 #    Opus bits and eats the saturation headroom
-# 2) Peak boost around 1.8 kHz (the presence band): energy here reads as
-#    "louder" on phone speakers and to the human ear at the same RMS
-HP_FREQ = 60.0               # rumble high-pass corner (settable 20-400 Hz)
-PK_FREQ = 1800.0             # presence band center
-PK_GAIN_DB = 8.0             # presence boost in dB (settable 0-14)
-PK_Q = 0.9                   # bandwidth of the presence peak
+# 2) Two presence peaks in 2.5-4.5 kHz: the equal-loudness curves peak
+#    there (the ear weighs 3 kHz several dB above 1 kHz at equal amplitude)
+#    and tiny phone speakers are most efficient in 1-3 kHz
+HP_FREQ = 200.0              # phone speakers radiate almost nothing below
+                             # this; bass only steals AGC drive (20-400 Hz)
+PK_FREQ = 3000.0             # primary presence band (ear sensitivity peak)
+PK_GAIN_DB = 10.0            # presence boost in dB (settable 0-14)
+PK_Q = 0.7                   # broad: covers ~1.5-5 kHz
+PK2_FREQ = 4200.0            # secondary "bite" band (3.5-5 kHz)
+PK2_GAIN_DB = 6.0            # follows the presence knob, fixed ratio 0.6x
+PK2_Q = 0.9
 
 # Live FX controls (changed from the bot's button panel at runtime)
 LOUDNESS_PRESETS = {
@@ -112,6 +117,20 @@ def _peak_coeffs():
     w0 = 2 * 3.141592653589793 * PK_FREQ / FS
     c = math.cos(w0); s = math.sin(w0)
     alpha = s / (2 * PK_Q)
+    a0 = 1 + alpha / A
+    return (
+        (1 + alpha * A) / a0, (-2 * c) / a0, (1 - alpha * A) / a0,
+        (-2 * c) / a0, (1 - alpha / A) / a0
+    )
+
+
+def _peak2_coeffs():
+    # Secondary presence peak: A fixed at 0.6x the primary knob's gain so
+    # the single presence slider scales both bands together
+    A = 10 ** (PK_GAIN_DB * 0.6 / 40)
+    w0 = 2 * 3.141592653589793 * PK2_FREQ / FS
+    c = math.cos(w0); s = math.sin(w0)
+    alpha = s / (2 * PK2_Q)
     a0 = 1 + alpha / A
     return (
         (1 + alpha * A) / a0, (-2 * c) / a0, (1 - alpha * A) / a0,
@@ -162,6 +181,7 @@ def set_presence(db):
     global PK_GAIN_DB
     PK_GAIN_DB = float(min(14.0, max(0.0, db)))
     filter_state["pk"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
+    filter_state["pk2"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
 
 
 # Presence emphasis: rumble high-pass + presence peak, with persistent state.
@@ -170,6 +190,7 @@ def set_presence(db):
 def emphasize(x):
     x = _biquad(x, _hp_coeffs(), filter_state["hp"])
     x = _biquad(x, _peak_coeffs(), filter_state["pk"])
+    x = _biquad(x, _peak2_coeffs(), filter_state["pk2"])
     return x
 
 
@@ -182,6 +203,7 @@ def emphasize(x):
 # 4) Soft saturation only near full scale (normal speech stays intact)
 # 5) Hard safety clip to int16 range
 def boost(samples):
+    global echo_pos
     # Convert to float for processing
     x = samples.astype(float32)
 
@@ -195,25 +217,25 @@ def boost(samples):
     # Measure the frame loudness (RMS)
     rms = sqrt(mean(x * x)) + 1.0
 
-    # Freeze the gain during near-silence: ramping it up on quiet frames
-    # meant every word onset started with an amplified noise blast, which
-    # listeners heard as the voice cutting in and out.
-    if rms > 40.0:
-        # Desired gain to reach the target level
-        desired = clip(TARGET_RMS / rms, MIN_GAIN, MAX_GAIN)
+    # Noise gate: below the gate threshold the frame is true silence.
+    # Amplifying the noise floor (gain x 31 into the saturator) produced a
+    # loud hiss bed between words that masked quiet speech.
+    if rms < GATE_RMS:
+        # Keep the echo buffer advancing with silence so re-enabling echo
+        # never replays stale audio
+        global echo_pos
+        n = len(x)
+        idx = (echo_pos + np_arange(n)) % 48000
+        echo_buffer[idx] = 0.0
+        echo_pos = int((echo_pos + n) % 48000)
+        return zeros(n, dtype=int16)
 
-        # Smooth the gain: near-instant attack down, quick recovery up
-        g = agc_state["gain"]
-        if desired < g:
-            g += (desired - g) * ATTACK
-        else:
-            g += (desired - g) * RELEASE
-        agc_state["gain"] = g
-
-    g = agc_state["gain"]
-
-    # Apply the adaptive gain
-    x *= g
+    # Instantaneous gain: every active frame is driven exactly to the
+    # target in the same frame, so quiet syllables reach the ceiling too.
+    # The saturator masks any frame-to-frame gain step.
+    desired = clip(TARGET_RMS / rms, MIN_GAIN, MAX_GAIN)
+    agc_state["gain"] = desired
+    x *= desired
 
     # Per-frame peak limiter: no matter what the AGC did, this frame's peak
     # never exceeds a safe drive level. Kills the click/blast artifacts on
@@ -226,7 +248,6 @@ def boost(samples):
     # raising RMS and perceived size/loudness before saturation.
     # The buffer write always runs so re-enabling echo never replays
     # stale audio from before it was disabled.
-    global echo_pos
     n = len(x)
     idx = (echo_pos + np_arange(n)) % 48000
     if echo_gain > 0.0:
@@ -252,6 +273,7 @@ def reset_boost_state():
     agc_state["gain"] = 1.0
     filter_state["hp"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
     filter_state["pk"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
+    filter_state["pk2"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
     echo_buffer[:] = 0.0
     echo_pos = 0
 
