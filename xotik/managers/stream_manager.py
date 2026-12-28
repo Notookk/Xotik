@@ -50,7 +50,8 @@ agc_state = {
 
 # Filter state for the presence emphasis (persistent across frames)
 filter_state = {
-    "hp": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0},   # rumble HP
+    "hp": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0},   # low shelf
+    "mud": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0},  # boxiness dip
     "pk": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0},   # presence peak
     "pk2": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}   # bite peak
 }
@@ -69,11 +70,15 @@ GATE_RMS = 40.0              # frames quieter than this are true silence (no his
 # Presence emphasis tuning (perceived loudness, not amplitude):
 # 1) Remove sub-80 Hz rumble: phone speakers cannot reproduce it, it wastes
 #    Opus bits and eats the saturation headroom
-# 2) Two presence peaks in 2.5-4.5 kHz: the equal-loudness curves peak
-#    there (the ear weighs 3 kHz several dB above 1 kHz at equal amplitude)
-#    and tiny phone speakers are most efficient in 1-3 kHz
-HP_FREQ = 100.0              # keep chest in the voice; going lower wastes
-                             # speaker energy, going higher sounds childlike
+# 2) Low SHELF (not a cut!): only tames sub-bass boom by at most -10 dB
+#    while keeping the fundamental and chest completely intact - a hard
+#    high-pass is what made the voice sound childlike
+# 3) Mud cut: a gentle dip in the 300-600 Hz boxiness region, which is
+#    what makes boosted speech sound muffled rather than clear
+SHELF_FREQ = 160.0           # low-shelf corner (boomy region below this)
+SHELF_GAIN_DB = -6.0         # bass cut amount, settable 0..-10 dB (never more)
+MUD_FREQ = 450.0             # boxiness center for the clarity dip
+MUD_GAIN_DB = -5.0           # gentle: -5 dB clears without thinning
 PK_FREQ = 3000.0             # primary presence band (ear sensitivity peak)
 PK_GAIN_DB = 5.0             # presence boost in dB (settable 0-14); high
                              # values here are a major cause of the thin,
@@ -103,14 +108,35 @@ echo_pos = 0
 
 
 # Biquad coefficient helpers (RBJ audio EQ cookbook)
-def _hp_coeffs():
-    w0 = 2 * 3.141592653589793 * HP_FREQ / FS
+def _shelf_coeffs():
+    # RBJ low shelf: attenuates only the region below SHELF_FREQ by at most
+    # SHELF_GAIN_DB, leaving the voice fundamental and chest untouched
+    A = 10 ** (SHELF_GAIN_DB / 40)
+    w0 = 2 * 3.141592653589793 * SHELF_FREQ / FS
     c = math.cos(w0); s = math.sin(w0)
-    alpha = s / (2 * 1.0)   # Q = 0.707 (Butterworth)
-    a0 = 1 + alpha
+    alpha = s / 2 * math.sqrt(A + 1 / A - 1)   # shelf slope S = 1
+    sqA2 = 2 * math.sqrt(A) * alpha
+    a0 = (A + 1) + (A - 1) * c + sqA2
     return (
-        (1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0,
-        (-2 * c) / a0, (1 - alpha) / a0
+        A * ((A + 1) - (A - 1) * c + sqA2) / a0,
+        2 * A * ((A - 1) - (A + 1) * c) / a0,
+        A * ((A + 1) - (A - 1) * c - sqA2) / a0,
+        -2 * ((A - 1) + (A + 1) * c) / a0,
+        ((A + 1) + (A - 1) * c - sqA2) / a0,
+    )
+
+
+def _mud_coeffs():
+    # Gentle peaking dip in the boxiness band: clears muddiness without
+    # touching the fundamental or the presence band
+    A = 10 ** (MUD_GAIN_DB / 40)
+    w0 = 2 * 3.141592653589793 * MUD_FREQ / FS
+    c = math.cos(w0); s = math.sin(w0)
+    alpha = s / 2.0   # Q = 1.0
+    a0 = 1 + alpha / A
+    return (
+        (1 + alpha * A) / a0, (-2 * c) / a0, (1 - alpha * A) / a0,
+        (-2 * c) / a0, (1 - alpha / A) / a0
     )
 
 
@@ -164,10 +190,11 @@ def set_loudness(mode):
         SAT_POINT = LOUDNESS_PRESETS[mode]["sat"]
 
 
-# Set the bass-cut corner: higher = thinner, harder, more "shouty" sound
-def set_bass(hz):
-    global HP_FREQ
-    HP_FREQ = float(min(400.0, max(20.0, hz)))
+# Set the bass cut amount in dB: 0 = full bass, -10 = maximum allowed cut.
+# Never more than -10: beyond that voices lose their chest and sound childlike.
+def set_bass(db):
+    global SHELF_GAIN_DB
+    SHELF_GAIN_DB = float(min(0.0, max(-10.0, db)))
     # Reset filter history: continuing with old-coefficient state clicks
     filter_state["hp"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
 
@@ -190,7 +217,8 @@ def set_presence(db):
 # Concentrating energy in the voice/presence band reads as louder at the
 # same RMS - the only loudness lever left above the amplitude ceiling.
 def emphasize(x):
-    x = _biquad(x, _hp_coeffs(), filter_state["hp"])
+    x = _biquad(x, _shelf_coeffs(), filter_state["hp"])
+    x = _biquad(x, _mud_coeffs(), filter_state["mud"])
     x = _biquad(x, _peak_coeffs(), filter_state["pk"])
     x = _biquad(x, _peak2_coeffs(), filter_state["pk2"])
     return x
@@ -274,6 +302,7 @@ def reset_boost_state():
     global echo_pos
     agc_state["gain"] = 1.0
     filter_state["hp"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
+    filter_state["mud"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
     filter_state["pk"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
     filter_state["pk2"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
     echo_buffer[:] = 0.0

@@ -30,7 +30,7 @@ from telethon import events
 from telethon.tl.custom import Button
 
 # Step sizes and limits
-BASS_STEP = 10      # Hz per tap
+BASS_STEP = 1       # dB per tap (bass cut is a shelf, 0..-10 dB)
 ECHO_STEP = 0.05    # per tap
 PRES_STEP = 1       # dB per tap
 
@@ -40,9 +40,9 @@ def panel_keyboard():
     boost_label = "ON" if relay_state["boost"] else "OFF"
     return [
         [Button.inline(f"Loudness: {sm.loudness_mode}", b'fx:loud:cycle')],
-        [Button.inline("Bass Cut (Hz)", b'fx:none'),
+        [Button.inline("Bass Cut (dB)", b'fx:none'),
          Button.inline("−", b'fx:bass:-'),
-         Button.inline(f"{int(sm.HP_FREQ)}", b'fx:none'),
+         Button.inline(f"{int(sm.SHELF_GAIN_DB)}", b'fx:none'),
          Button.inline("+", b'fx:bass:+')],
         [Button.inline("Presence (dB)", b'fx:none'),
          Button.inline("−", b'fx:pres:-'),
@@ -62,7 +62,7 @@ def panel_text():
     return (
         "🎚 Relay FX Panel\n\n"
         f"Loudness preset: {sm.loudness_mode}\n"
-        f"Bass Cut: {int(sm.HP_FREQ)} Hz  (higher = thinner/harder)\n"
+        f"Bass Cut: {int(sm.SHELF_GAIN_DB)} dB  (0 = full bass, -10 = max cut)\n"
         f"Presence: {int(sm.PK_GAIN_DB)} dB  (more = more midrange bite)\n"
         f"Echo: {sm.echo_gain:.2f}  (0 = off, max 0.9)\n"
         f"Boost: {'ON' if relay_state['boost'] else 'OFF'}\n\n"
@@ -95,9 +95,9 @@ async def fx_panel(event):
         set_loudness(loud)
 
     elif data == 'fx:bass:+':
-        set_bass(sm.HP_FREQ + BASS_STEP)
+        set_bass(sm.SHELF_GAIN_DB + BASS_STEP)
     elif data == 'fx:bass:-':
-        set_bass(sm.HP_FREQ - BASS_STEP)
+        set_bass(sm.SHELF_GAIN_DB - BASS_STEP)
 
     elif data == 'fx:pres:+':
         set_presence(sm.PK_GAIN_DB + PRES_STEP)
