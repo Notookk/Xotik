@@ -147,6 +147,8 @@ def set_loudness(mode):
 def set_bass(hz):
     global HP_FREQ
     HP_FREQ = float(min(400.0, max(20.0, hz)))
+    # Reset filter history: continuing with old-coefficient state clicks
+    filter_state["hp"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
 
 
 # Set the echo amount: 0 disables it
@@ -159,6 +161,7 @@ def set_echo(gain):
 def set_presence(db):
     global PK_GAIN_DB
     PK_GAIN_DB = float(min(14.0, max(0.0, db)))
+    filter_state["pk"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
 
 
 # Presence emphasis: rumble high-pass + presence peak, with persistent state.
@@ -220,15 +223,17 @@ def boost(samples):
         x *= 22000.0 / peak
 
     # Feedback echo (if enabled): the voice doubles over itself at 150 ms,
-    # raising RMS and perceived size/loudness before saturation
+    # raising RMS and perceived size/loudness before saturation.
+    # The buffer write always runs so re-enabling echo never replays
+    # stale audio from before it was disabled.
     global echo_pos
+    n = len(x)
+    idx = (echo_pos + np_arange(n)) % 48000
     if echo_gain > 0.0:
-        n = len(x)
-        idx = (echo_pos + np_arange(n)) % 48000
         read_idx = (idx - ECHO_DELAY) % 48000
         x += echo_buffer[read_idx] * echo_gain
-        echo_buffer[idx] = x
-        echo_pos = int((echo_pos + n) % 48000)
+    echo_buffer[idx] = x
+    echo_pos = int((echo_pos + n) % 48000)
 
     # Extreme soft saturation: drives every sample to the rails
     # (near-square wave = the maximum RMS a waveform can carry)
@@ -279,7 +284,7 @@ def init_stream_handler(ghost):
             target = relay_state["target"]
 
             # Ignore frames from other chats
-            if update.chat_id != source:
+            if str(update.chat_id) != source:
                 return
 
             try:
@@ -329,10 +334,17 @@ def init_stream_handler(ghost):
 
 # Start audio relay between source and target
 def start_relay(source, target):
+    # Defensive guard: never relay a chat into itself
+    if str(source) == str(target):
+        print("start_relay rejected: source == target")
+        return False
     relay_state["active"] = True
-    relay_state["source"] = source
-    relay_state["target"] = target
+    # Normalize ids to str so the frame comparison below can never fail
+    # on an int-vs-str mismatch and silently drop every frame
+    relay_state["source"] = str(int(str(source).strip()))
+    relay_state["target"] = str(int(str(target).strip()))
     reset_boost_state()
+    return True
 
 
 # Stop audio relay

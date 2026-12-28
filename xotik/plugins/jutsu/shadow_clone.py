@@ -35,6 +35,11 @@ async def live_vc_fight(event):
     source = int(args[1])
     target = int(args[2])
 
+    # Reject relaying a chat into itself: the boosted output would loop
+    # back into the same call (self-echo / runaway feedback)
+    if source == target:
+        return await event.reply("Source and target must be different chats.")
+
     # Get ghost client instance
     ghost = getattr(__main__, "ghost", None)
 
