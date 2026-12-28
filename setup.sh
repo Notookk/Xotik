@@ -17,6 +17,14 @@ fail() { echo -e "${RED}[xotik]${NC} $*" >&2; exit 1; }
 # Move to the project root (folder of this script)
 cd "$(dirname "$0")"
 
+# Pull the latest code from git on every launch. Without this, ./setup.sh
+# re-ran the OLD local files and fixes pushed to the repo never loaded.
+if [ -d .git ] && command -v git >/dev/null 2>&1; then
+    say "Updating code from git..."
+    git pull --ff-only || warn "git pull failed (local changes?); running current local code"
+    say "Code version: $(git log --oneline -1 2>/dev/null || echo unknown)"
+fi
+
 RUN=true
 if [ "${1:-}" = "--no-run" ]; then RUN=false; fi
 

@@ -184,11 +184,31 @@ async def main():
                 "then restart the bot (uv run xotik)."
             )
 
+        # Read the git commit the running code came from, so it is visible
+        # in the banner whether the latest pull is actually loaded
+        def get_build():
+            try:
+                git_dir = Path(dirname(dirname(abspath(__file__)))) / ".git"
+                head = (git_dir / "HEAD").read_text().strip()
+                if head.startswith("ref: "):
+                    ref = head[5:]
+                    ref_file = git_dir / ref
+                    if ref_file.exists():
+                        return ref_file.read_text().strip()[:7]
+                    packed = (git_dir / "packed-refs").read_text()
+                    for line in packed.splitlines():
+                        if line.endswith(" " + ref):
+                            return line.split()[0][:7]
+                return head[:7]
+            except Exception:
+                return "unknown"
+
         # Function to retrieve version details
         def get_versions():
             # Return dictionary of component versions
             return {
                 "Xotik": __version__,
+                "Build": get_build(),
                 "Python": python_version(),
                 "Telethon": version.__version__,
                 "PyTgCalls": pytgcalls_version,
@@ -206,6 +226,7 @@ async def main():
         █▄█▀███▀█▄█     Python: {versions['Python']}
         ▀█████████▀     Telethon: {versions['Telethon']}
          ▄▀     ▀▄      PyTgCalls: {versions['PyTgCalls']}
+                         Build: {versions['Build']}
         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         All jutsu systems await your command
         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
