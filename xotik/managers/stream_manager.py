@@ -54,13 +54,15 @@ filter_state = {
     "pk": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}    # presence peak
 }
 
-# Boost tuning constants - MAXIMUM LOUDNESS configuration
-TARGET_RMS = 14000.0         # target level, ~ -7 dBFS: near-clip average level
+# Boost tuning constants - ABSOLUTE MAXIMUM configuration (heavy distortion
+# accepted by the user). The waveform is driven to a near-square shape:
+# RMS approaches the int16 ceiling (32767) where nothing can be louder.
+TARGET_RMS = 20000.0         # pre-saturation drive level (into the saturator)
 MAX_GAIN = 10 ** (46 / 20)   # up to +46 dB for very quiet mics
 MIN_GAIN = 1.0               # never cut below unity
 ATTACK = 0.6                 # gain moves DOWN fast (loud speech caught quickly)
 RELEASE = 0.2                # gain recovers within ~5 frames (~100 ms)
-SAT_POINT = 12000.0          # aggressive saturation: waveforms pushed to rails
+SAT_POINT = 6000.0           # extreme saturation: near-square waveform
 FS = 48000                   # frame sample rate (Telegram VC standard)
 
 # Presence emphasis tuning (perceived loudness, not amplitude):
@@ -70,7 +72,7 @@ FS = 48000                   # frame sample rate (Telegram VC standard)
 #    "louder" on phone speakers and to the human ear at the same RMS
 HP_FREQ = 80.0               # rumble high-pass corner
 PK_FREQ = 1800.0             # presence band center
-PK_GAIN_DB = 5.0             # presence boost in dB
+PK_GAIN_DB = 8.0             # presence boost in dB
 PK_Q = 0.9                   # bandwidth of the presence peak
 
 
@@ -156,9 +158,9 @@ def boost(samples):
     # Apply the adaptive gain
     x *= g
 
-    # Aggressive soft saturation: pushes every sample toward the rails,
-    # squeezing the waveform toward a square wave for maximum RMS
-    x = tanh(x / SAT_POINT) * 32700.0
+    # Extreme soft saturation: drives every sample to the rails
+    # (near-square wave = the maximum RMS a waveform can carry)
+    x = tanh(x / SAT_POINT) * 32767.0
 
     # Hard safety clip
     clip(x, -32767.0, 32767.0, out=x)
