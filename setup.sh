@@ -21,7 +21,9 @@ cd "$(dirname "$0")"
 # re-ran the OLD local files and fixes pushed to the repo never loaded.
 if [ -d .git ] && command -v git >/dev/null 2>&1; then
     say "Updating code from git..."
-    git pull --ff-only || warn "git pull failed (local changes?); running current local code"
+    if ! git pull --ff-only; then
+        fail "git pull failed - NOT starting old code. Resolve it (e.g. 'git checkout -- .' or 'git stash') and run ./setup.sh again."
+    fi
     say "Code version: $(git log --oneline -1 2>/dev/null || echo unknown)"
 fi
 
