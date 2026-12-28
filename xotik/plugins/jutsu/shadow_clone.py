@@ -53,10 +53,14 @@ async def live_vc_fight(event):
     # Notify initialization
     await event.reply("Establishing relay...")
 
-    # Define audio parameters
-    # 64 kbps Opus: heavy saturation puts dense harmonic content in 2-5 kHz
-    # which low-bitrate Opus smears away; give the encoder room to keep it
-    AUDIO = AudioParameters(bitrate=64000, channels=2)
+    # Define audio parameters.
+    # IMPORTANT: in pytgcalls 2.x the first argument is the SAMPLE RATE
+    # (see AudioQuality: STUDIO=96000, HIGH=48000), NOT an Opus bitrate.
+    # 48000 Hz mono is the required Telegram VC format: 20 ms = 960 int16
+    # samples, which is exactly what the boost chain and send_frame expect.
+    # A wrong sample rate (e.g. 64000) makes the relay play fast and shifts
+    # the voice pitch up - the "child voice" bug.
+    AUDIO = AudioParameters(48000, 1)
 
     try:
         # Start audio stream and recording on source
