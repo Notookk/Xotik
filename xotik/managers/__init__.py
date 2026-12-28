@@ -19,5 +19,6 @@ from .stream_manager import (
     set_loudness,
     set_bass,
     set_echo,
+    set_presence,
     LOUDNESS_PRESETS,
 )
