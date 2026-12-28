@@ -1,0 +1,265 @@
+# Import stream update types and audio device
+from pytgcalls.types import StreamEnded, StreamFrames, Device
+
+# Import numpy and math utilities for audio processing
+import math
+from numpy import float32, int32, int16, zeros, frombuffer, mean, sqrt, clip, tanh
+
+# Store active streams (chat_id: audio_path)
+active_streams = {}
+
+# Register a stream for auto replay
+def register_stream(chat_id, audio_path):
+    active_streams[str(chat_id)] = audio_path
+
+# Store relay configuration state
+relay_state = {
+    "active": False,
+    "source": None,
+    "target": None,
+    "boost": False
+}
+
+# Global reference to PyTgCalls
+ghost_client = None
+
+# Extra stacked engines (secondary accounts). The far end of a group call
+# sums all active streams, so each extra engine playing the same audio
+# adds +6 dB of loudness with no additional distortion.
+stack = []
+
+
+# All engines that must join/play a call: primary + stacked
+def engines():
+    return [ghost_client] + stack
+
+
+# Play a media file on every engine in the stack
+async def play_on_stack(target, media):
+    for engine in engines():
+        try:
+            await engine.play(target, media)
+        except Exception as e:
+            # A stacked engine failing must never kill the primary stream
+            print("Stack play error:", e)
+
+# DSP state for the adaptive gain (survives between frames)
+agc_state = {
+    "gain": 1.0    # current smoothed gain
+}
+
+# Filter state for the presence emphasis (persistent across frames)
+filter_state = {
+    "hp": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0},   # rumble HP
+    "pk": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}    # presence peak
+}
+
+# Boost tuning constants - MAXIMUM LOUDNESS configuration
+TARGET_RMS = 14000.0         # target level, ~ -7 dBFS: near-clip average level
+MAX_GAIN = 10 ** (46 / 20)   # up to +46 dB for very quiet mics
+MIN_GAIN = 1.0               # never cut below unity
+ATTACK = 0.6                 # gain moves DOWN fast (loud speech caught quickly)
+RELEASE = 0.2                # gain recovers within ~5 frames (~100 ms)
+SAT_POINT = 12000.0          # aggressive saturation: waveforms pushed to rails
+FS = 48000                   # frame sample rate (Telegram VC standard)
+
+# Presence emphasis tuning (perceived loudness, not amplitude):
+# 1) Remove sub-80 Hz rumble: phone speakers cannot reproduce it, it wastes
+#    Opus bits and eats the saturation headroom
+# 2) Peak boost around 1.8 kHz (the presence band): energy here reads as
+#    "louder" on phone speakers and to the human ear at the same RMS
+HP_FREQ = 80.0               # rumble high-pass corner
+PK_FREQ = 1800.0             # presence band center
+PK_GAIN_DB = 5.0             # presence boost in dB
+PK_Q = 0.9                   # bandwidth of the presence peak
+
+
+# Biquad coefficient helpers (RBJ audio EQ cookbook)
+def _hp_coeffs():
+    w0 = 2 * 3.141592653589793 * HP_FREQ / FS
+    c = math.cos(w0); s = math.sin(w0)
+    alpha = s / (2 * 1.0)   # Q = 0.707 (Butterworth)
+    a0 = 1 + alpha
+    return (
+        (1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0,
+        (-2 * c) / a0, (1 - alpha) / a0
+    )
+
+
+def _peak_coeffs():
+    A = 10 ** (PK_GAIN_DB / 40)
+    w0 = 2 * 3.141592653589793 * PK_FREQ / FS
+    c = math.cos(w0); s = math.sin(w0)
+    alpha = s / (2 * PK_Q)
+    a0 = 1 + alpha / A
+    return (
+        (1 + alpha * A) / a0, (-2 * c) / a0, (1 - alpha * A) / a0,
+        (-2 * c) / a0, (1 - alpha / A) / a0
+    )
+
+
+# Apply one biquad section over a frame using persistent state
+def _biquad(x, coeffs, state):
+    b0, b1, b2, a1, a2 = coeffs
+    x1 = state["x1"]; x2 = state["x2"]; y1 = state["y1"]; y2 = state["y2"]
+    y = zeros(len(x), dtype=float32)
+    for i in range(len(x)):
+        yi = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        y[i] = yi
+        x2 = x1; x1 = x[i]; y2 = y1; y1 = yi
+    state["x1"] = x1; state["x2"] = x2; state["y1"] = y1; state["y2"] = y2
+    return y
+
+
+# Presence emphasis: rumble high-pass + presence peak, with persistent state.
+# Concentrating energy in the voice/presence band reads as louder at the
+# same RMS - the only loudness lever left above the amplitude ceiling.
+def emphasize(x):
+    x = _biquad(x, _hp_coeffs(), filter_state["hp"])
+    x = _biquad(x, _peak_coeffs(), filter_state["pk"])
+    return x
+
+
+# Audio boost processing:
+# 1) DC removal (pauses become truly silent)
+# 2) Presence emphasis: rumble HP + presence peak (energy where it counts)
+# 3) RMS-driven adaptive gain: quiet speech is pushed up to the target and
+#    loud speech is held at the target - unlike a static +46 dB gain
+# 3) Smoothed attack/release so gain changes are inaudible (no pumping)
+# 4) Soft saturation only near full scale (normal speech stays intact)
+# 5) Hard safety clip to int16 range
+def boost(samples):
+    # Convert to float for processing
+    x = samples.astype(float32)
+
+    # Remove DC offset
+    x -= mean(x)
+
+    # Presence emphasis BEFORE gain measurement: the AGC then hits its
+    # target with the energy already concentrated in the loud bands
+    x = emphasize(x)
+
+    # Measure the frame loudness (RMS)
+    rms = sqrt(mean(x * x)) + 1.0
+
+    # Desired gain to reach the target level
+    desired = clip(TARGET_RMS / rms, MIN_GAIN, MAX_GAIN)
+
+    # Smooth the gain: fast attack down, slow release up
+    g = agc_state["gain"]
+    if desired < g:
+        g += (desired - g) * ATTACK
+    else:
+        g += (desired - g) * RELEASE
+    agc_state["gain"] = g
+
+    # Apply the adaptive gain
+    x *= g
+
+    # Aggressive soft saturation: pushes every sample toward the rails,
+    # squeezing the waveform toward a square wave for maximum RMS
+    x = tanh(x / SAT_POINT) * 32700.0
+
+    # Hard safety clip
+    clip(x, -32767.0, 32767.0, out=x)
+
+    # Back to int16 for the wire
+    return x.astype(int16)
+
+
+# Reset the AGC and filter state (called when a relay starts or stops)
+def reset_boost_state():
+    agc_state["gain"] = 1.0
+    filter_state["hp"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
+    filter_state["pk"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
+
+
+# Initialize stream update handler
+def init_stream_handler(ghost):
+    # Assign ghost client globally
+    global ghost_client
+    ghost_client = ghost
+
+    # Listen for stream updates
+    @ghost.on_update()
+    async def handler(_, update):
+        # Handle stream end for replay
+        if isinstance(update, StreamEnded):
+            chat_id = str(update.chat_id)
+
+            # Replay audio if registered
+            if chat_id in active_streams:
+                await play_on_stack(chat_id, active_streams[chat_id])
+
+        # Handle live audio frames for relay
+        if isinstance(update, StreamFrames):
+            # Skip if relay is inactive
+            if not relay_state["active"]:
+                return
+
+            # Get source and target chat IDs
+            source = relay_state["source"]
+            target = relay_state["target"]
+
+            # Ignore frames from other chats
+            if update.chat_id != source:
+                return
+
+            try:
+                # Create buffer for mixed audio in int32 so overlapping
+                # speakers cannot overflow/wrap int16 (click fix)
+                mixed = zeros(len(update.frames[0].frame) // 2, dtype=int32)
+
+                # Mix incoming audio frames
+                for frame in update.frames:
+                    samples = frombuffer(frame.frame, dtype=int16)
+
+                    # Guard against frames longer than the buffer
+                    n = min(len(samples), len(mixed))
+                    mixed[:n] += samples[:n].astype(int32)
+
+                # Apply boost if enabled
+                if relay_state["boost"]:
+                    mixed = boost(mixed.astype(int16))
+
+                # Safety clip on the unboosted path too
+                else:
+                    clip(mixed, -32767, 32767, out=mixed)
+
+                # Send processed audio to the target VC on EVERY engine:
+                # the far end sums the streams (+6 dB per engine)
+                payload = mixed.astype(int16).tobytes()
+                for engine in engines():
+                    try:
+                        await engine.send_frame(
+                            target,
+                            Device.MICROPHONE,
+                            payload
+                        )
+                    except Exception as e:
+                        # A stacked engine failing must never kill the relay
+                        print("Stack frame error:", e)
+            except Exception as e:
+                # Log relay errors
+                print("Relay Error:", e)
+
+
+# Start audio relay between source and target
+def start_relay(source, target):
+    relay_state["active"] = True
+    relay_state["source"] = source
+    relay_state["target"] = target
+    reset_boost_state()
+
+
+# Stop audio relay
+def stop_relay():
+    relay_state["active"] = False
+    reset_boost_state()
+
+
+# Toggle boost mode on/off
+def toggle_boost():
+    relay_state["boost"] = not relay_state["boost"]
+    reset_boost_state()
+    return relay_state["boost"]

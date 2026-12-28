@@ -1,0 +1,92 @@
+# Import the bot command decorator and command prefix
+from core import XotikBot, handler
+
+# Import relay control functions and the engine stack
+from managers import start_relay, stop_relay, toggle_boost, stack
+
+# Import __main__ module to access global ghost client
+import __main__
+
+# Import PyTgCalls media and recording types
+from pytgcalls.types import MediaStream, ExternalMedia, RecordStream
+
+# Import audio configuration parameters
+from pytgcalls.types.raw import AudioParameters
+
+
+# Bot command: /relay <source_chat_id> <target_chat_id>
+# Live relay: records source VC frames and re-sends them into the target VC.
+@XotikBot(pattern=rf"^\{handler}relay(?![A-Za-z])")
+async def live_vc_fight(event):
+    # Parse command arguments
+    args = event.raw_text.split()
+
+    # Ensure source and target are provided
+    if len(args) < 3:
+        return await event.reply("Usage: /relay <source> <target>")
+
+    # Extract source and target chat IDs
+    source = int(args[1])
+    target = int(args[2])
+
+    # Get ghost client instance
+    ghost = getattr(__main__, "ghost", None)
+
+    # The voice engine needs an active user session
+    if ghost is None:
+        return await event.reply("User session is not active. Use /login, then restart the bot.")
+
+    # Notify initialization
+    await event.reply("Establishing relay...")
+
+    # Define audio parameters
+    AUDIO = AudioParameters(bitrate=48000, channels=2)
+
+    try:
+        # Start audio stream and recording on source
+        await ghost.play(source, MediaStream(ExternalMedia.AUDIO, AUDIO))
+        await ghost.record(source, RecordStream(True, AUDIO))
+
+        # Start audio stream and recording on target
+        await ghost.play(target, MediaStream(ExternalMedia.AUDIO, AUDIO))
+        await ghost.record(target, RecordStream(True, AUDIO))
+
+        # Join every stacked engine to the target call so its frames
+        # are summed with the primary stream at the far end
+        for engine in stack:
+            await engine.play(target, MediaStream(ExternalMedia.AUDIO, AUDIO))
+
+    except Exception as e:
+        # Handle errors during setup
+        return await event.reply(f"Error: {e}")
+
+    # Activate relay between source and target
+    start_relay(source, target)
+
+    # Confirm relay activation
+    await event.reply(
+        f"Live Relay Activated\n\nSource: `{source}`\nTarget: `{target}`"
+    )
+
+
+# Bot command: /relayboost — toggle extra boost on the live relay
+@XotikBot(pattern=rf"^\{handler}relayboost(?![A-Za-z])")
+async def live_boost(event):
+    # Toggle boost state
+    state = toggle_boost()
+    if state:
+        # Notify current boost status
+        await event.reply("Relay Boost Activated")
+    else:
+        # Notify current boost status
+        await event.reply("Relay Boost Disabled")
+
+
+# Bot command: /relaystop — stop the live relay
+@XotikBot(pattern=rf"^\{handler}relaystop(?![A-Za-z])")
+async def stop_live(event):
+    # Stop active relay
+    stop_relay()
+
+    # Confirm relay stopped
+    await event.reply("Live Relay Stopped")

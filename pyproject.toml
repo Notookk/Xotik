@@ -1,0 +1,12 @@
+[project]
+name = "xotik"
+version = "0.2.0"
+description = "Chaos begins, and the shinobi unleashes its rampage."
+readme = "README.md"
+requires-python = ">=3.12.0"
+dependencies = [
+    "numpy>=2.4.4",
+    "py-tgcalls==2.1.1",
+    "python-dotenv>=1.2.2",
+    "telethon>=1.42.0",
+]

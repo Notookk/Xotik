@@ -1,0 +1,15 @@
+# Python-generated file
+__pycache__/
+
+# Virtual environments
+.venv
+
+# Ignore environment variable files to keep sensitive data secure
+.env
+
+# Ignore Telethon session file to avoid storing authentication credentials
+xotik.session
+xotik.session-journal
+
+# Ignore the local user session store (full account key)
+sessions/
