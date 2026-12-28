@@ -70,10 +70,10 @@ MIN_GAIN = 1.0               # never cut below unity
 SAT_POINT = 6000.0           # extreme saturation: near-square waveform
 FS = 48000                   # frame sample rate (Telegram VC standard)
 GATE_RMS = 40.0              # frames quieter than this are true silence (no hiss)
-FINAL_DRIVE = 42000.0        # drive into the output limiter after tone EQ
-FINAL_SAT = 14000.0          # output limiter softness: high enough to keep
-                             # the shaped timbre, low enough to land ~31k RMS
-                             # (~95% of ceiling) - loud AND clear
+FINAL_DRIVE = 54000.0        # drive into the output limiter after tone EQ
+FINAL_SAT = 11000.0          # output limiter softness: lands ~32k RMS
+                             # (~98% of ceiling) - loud as physically possible
+                             # while the pre-saturation stage stays clean
 
 # Tone shaping (post-saturation, so these actually change what is heard):
 # 1) Low shelf: body restore. Bass Cut moves this 0..-10 dB (never deeper),
@@ -83,9 +83,9 @@ FINAL_SAT = 14000.0          # output limiter softness: high enough to keep
 SHELF_FREQ = 160.0           # low-shelf corner (chest / boom region)
 SHELF_GAIN_DB = -3.0         # bass knob: settable -10..+6 dB, default mild
 MUD_FREQ = 450.0             # boxiness center for the clarity dip
-MUD_GAIN_DB = -4.0           # clears boxiness without hollowing the voice
+MUD_GAIN_DB = -5.0           # clears boxiness without hollowing the voice
 PK_FREQ = 3000.0             # primary presence band (ear sensitivity peak)
-PK_GAIN_DB = 6.0             # presence boost in dB (settable 0-14)
+PK_GAIN_DB = 7.0             # presence boost in dB (settable 0-14)
 PK_Q = 0.7                   # broad: covers ~1.5-5 kHz
 PK2_FREQ = 4200.0            # secondary "bite" band (3.5-5 kHz)
 PK2_GAIN_DB = 6.0            # follows the presence knob, fixed ratio 0.6x
@@ -96,7 +96,10 @@ LOUDNESS_PRESETS = {
     "NORMAL": {"target": 16000.0, "sat": 10000.0},
     "HEAVY":  {"target": 22000.0, "sat": 5000.0},
     "PEAK":   {"target": 30000.0, "sat": 2500.0},
-    "GOD":    {"target": 40000.0, "sat": 2000.0},
+    # GOD: less square at the pre-stage (30000/10000 was 40000/2000 before,
+    # which crushed all formants); the final limiter delivers the extra
+    # loudness, so GOD is BOTH clearer and louder than PEAK
+    "GOD":    {"target": 30000.0, "sat": 10000.0},
 }
 loudness_mode = "HEAVY"
 
