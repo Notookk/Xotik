@@ -3,7 +3,7 @@ from pytgcalls.types import StreamEnded, StreamFrames, Device
 
 # Import numpy and math utilities for audio processing
 import math
-from numpy import float32, int32, int16, zeros, frombuffer, mean, sqrt, clip, tanh, where, arange as np_arange
+from numpy import float32, int32, int16, zeros, frombuffer, mean, sqrt, clip, tanh, arange as np_arange
 
 # Store active streams (chat_id: audio_path)
 active_streams = {}
@@ -56,9 +56,13 @@ filter_state = {
     "pk2": {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}   # bite peak
 }
 
-# Boost tuning constants - ABSOLUTE MAXIMUM configuration (heavy distortion
-# accepted by the user). The waveform is driven to a near-square shape:
-# RMS approaches the int16 ceiling (32767) where nothing can be louder.
+# Boost tuning constants.
+# DESIGN: the chain is
+#   gate -> instant AGC (drive) -> optional echo -> tanh saturation
+#        -> TONE EQ (shelf / mud / presence) -> safety clip
+# Tone EQ sits AFTER the saturator on purpose. Anything filtered before a
+# square-wave clipper is erased by its fixed odd-harmonic spectrum - that is
+# why pre-saturation EQ could never fix the thin "child" timbre.
 TARGET_RMS = 20000.0         # pre-saturation drive level (into the saturator)
 MAX_GAIN = 10 ** (30 / 20)   # +30 dB ceiling: the relay source is already a
                              # mixed VC feed; more headroom only pumps onsets
@@ -66,23 +70,22 @@ MIN_GAIN = 1.0               # never cut below unity
 SAT_POINT = 6000.0           # extreme saturation: near-square waveform
 FS = 48000                   # frame sample rate (Telegram VC standard)
 GATE_RMS = 40.0              # frames quieter than this are true silence (no hiss)
+FINAL_DRIVE = 42000.0        # drive into the output limiter after tone EQ
+FINAL_SAT = 14000.0          # output limiter softness: high enough to keep
+                             # the shaped timbre, low enough to land ~31k RMS
+                             # (~95% of ceiling) - loud AND clear
 
-# Presence emphasis tuning (perceived loudness, not amplitude):
-# 1) Remove sub-80 Hz rumble: phone speakers cannot reproduce it, it wastes
-#    Opus bits and eats the saturation headroom
-# 2) Low SHELF (not a cut!): only tames sub-bass boom by at most -10 dB
-#    while keeping the fundamental and chest completely intact - a hard
-#    high-pass is what made the voice sound childlike
-# 3) Mud cut: a gentle dip in the 300-600 Hz boxiness region, which is
-#    what makes boosted speech sound muffled rather than clear
-SHELF_FREQ = 160.0           # low-shelf corner (boomy region below this)
-SHELF_GAIN_DB = -6.0         # bass cut amount, settable 0..-10 dB (never more)
+# Tone shaping (post-saturation, so these actually change what is heard):
+# 1) Low shelf: body restore. Bass Cut moves this 0..-10 dB (never deeper),
+#    and it can go up to +6 dB if a voice needs more chest.
+# 2) Mud dip at 450 Hz: removes the boxy 300-600 Hz region = clarity.
+# 3) Presence peaks at 3 kHz / 4.2 kHz: the ear's sensitivity region.
+SHELF_FREQ = 160.0           # low-shelf corner (chest / boom region)
+SHELF_GAIN_DB = -3.0         # bass knob: settable -10..+6 dB, default mild
 MUD_FREQ = 450.0             # boxiness center for the clarity dip
-MUD_GAIN_DB = -5.0           # gentle: -5 dB clears without thinning
+MUD_GAIN_DB = -4.0           # clears boxiness without hollowing the voice
 PK_FREQ = 3000.0             # primary presence band (ear sensitivity peak)
-PK_GAIN_DB = 5.0             # presence boost in dB (settable 0-14); high
-                             # values here are a major cause of the thin,
-                             # "child voice" character (hiss/sibilance lift)
+PK_GAIN_DB = 6.0             # presence boost in dB (settable 0-14)
 PK_Q = 0.7                   # broad: covers ~1.5-5 kHz
 PK2_FREQ = 4200.0            # secondary "bite" band (3.5-5 kHz)
 PK2_GAIN_DB = 6.0            # follows the presence knob, fixed ratio 0.6x
@@ -190,11 +193,11 @@ def set_loudness(mode):
         SAT_POINT = LOUDNESS_PRESETS[mode]["sat"]
 
 
-# Set the bass cut amount in dB: 0 = full bass, -10 = maximum allowed cut.
-# Never more than -10: beyond that voices lose their chest and sound childlike.
+# Set the bass shelf gain in dB: +6 = more chest, -10 = maximum allowed cut.
+# Never below -10: deeper than that loses the chest and sounds childlike.
 def set_bass(db):
     global SHELF_GAIN_DB
-    SHELF_GAIN_DB = float(min(0.0, max(-10.0, db)))
+    SHELF_GAIN_DB = float(min(6.0, max(-10.0, db)))
     # Reset filter history: continuing with old-coefficient state clicks
     filter_state["hp"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
 
@@ -213,9 +216,8 @@ def set_presence(db):
     filter_state["pk2"] = {"x1": 0.0, "x2": 0.0, "y1": 0.0, "y2": 0.0}
 
 
-# Presence emphasis: rumble high-pass + presence peak, with persistent state.
-# Concentrating energy in the voice/presence band reads as louder at the
-# same RMS - the only loudness lever left above the amplitude ceiling.
+# Tone shaping stage - runs AFTER saturation so the filters shape the
+# actual waveform that reaches the listener's ear (shelf, mud dip, presence).
 def emphasize(x):
     x = _biquad(x, _shelf_coeffs(), filter_state["hp"])
     x = _biquad(x, _mud_coeffs(), filter_state["mud"])
@@ -224,14 +226,17 @@ def emphasize(x):
     return x
 
 
-# Audio boost processing:
-# 1) DC removal (pauses become truly silent)
-# 2) Presence emphasis: rumble HP + presence peak (energy where it counts)
-# 3) RMS-driven adaptive gain: quiet speech is pushed up to the target and
-#    loud speech is held at the target - unlike a static +46 dB gain
-# 3) Smoothed attack/release so gain changes are inaudible (no pumping)
-# 4) Soft saturation only near full scale (normal speech stays intact)
-# 5) Hard safety clip to int16 range
+# Audio boost processing (rewritten chain):
+# 1) DC removal
+# 2) Noise gate: quiet frames become true silence (no hiss between words)
+# 3) Instant AGC: every active frame is driven to the pre-saturation target
+# 4) Optional feedback echo (pre-saturation, doubles the voice over itself)
+# 5) tanh saturation: pushes the waveform toward the int16 rails for maximum
+#    RMS (the loudness ceiling)
+# 6) POST-saturation tone EQ: low shelf (body), mud dip (clarity), presence
+#    peaks (ear sensitivity). This is the stage that determines how the voice
+#    sounds - before the clipper it was being erased by the square wave.
+# 7) Hard safety clip to int16 range
 def boost(samples):
     global echo_pos
     # Convert to float for processing
@@ -240,12 +245,10 @@ def boost(samples):
     # Remove DC offset
     x -= mean(x)
 
-    # Presence emphasis BEFORE gain measurement: the AGC then hits its
-    # target with the energy already concentrated in the loud bands
-    x = emphasize(x)
-
-    # Measure the frame loudness (RMS)
+    # Measure input loudness (before any shaping: drive depends on the
+    # source level alone)
     rms = sqrt(mean(x * x)) + 1.0
+    n = len(x)
 
     # Noise gate: below the gate threshold the frame is true silence.
     # Amplifying the noise floor (gain x 31 into the saturator) produced a
@@ -253,32 +256,22 @@ def boost(samples):
     if rms < GATE_RMS:
         # Keep the echo buffer advancing with silence so re-enabling echo
         # never replays stale audio
-        global echo_pos
-        n = len(x)
         idx = (echo_pos + np_arange(n)) % 48000
         echo_buffer[idx] = 0.0
         echo_pos = int((echo_pos + n) % 48000)
         return zeros(n, dtype=int16)
 
     # Instantaneous gain: every active frame is driven exactly to the
-    # target in the same frame, so quiet syllables reach the ceiling too.
-    # The saturator masks any frame-to-frame gain step.
+    # pre-saturation target in the same frame, so quiet syllables reach
+    # the ceiling too. The saturator masks any frame-to-frame gain step.
     desired = clip(TARGET_RMS / rms, MIN_GAIN, MAX_GAIN)
     agc_state["gain"] = desired
     x *= desired
-
-    # Per-frame peak limiter: no matter what the AGC did, this frame's peak
-    # never exceeds a safe drive level. Kills the click/blast artifacts on
-    # word onsets and overlapping speakers before saturation.
-    peak = float(max(abs(x.max()), abs(x.min())))
-    if peak > 22000.0:
-        x *= 22000.0 / peak
 
     # Feedback echo (if enabled): the voice doubles over itself at 150 ms,
     # raising RMS and perceived size/loudness before saturation.
     # The buffer write always runs so re-enabling echo never replays
     # stale audio from before it was disabled.
-    n = len(x)
     idx = (echo_pos + np_arange(n)) % 48000
     if echo_gain > 0.0:
         read_idx = (idx - ECHO_DELAY) % 48000
@@ -289,6 +282,18 @@ def boost(samples):
     # Extreme soft saturation: drives every sample to the rails
     # (near-square wave = the maximum RMS a waveform can carry)
     x = tanh(x / SAT_POINT) * 32767.0
+
+    # Post-saturation tone shaping: THIS is what makes the voice sound adult
+    # and clear instead of thin/buzzy
+    x = emphasize(x)
+
+    # Final loudness restore + output limiter: the tone EQ (especially the
+    # bass shelf) removes real energy, so re-drive the shaped frame into a
+    # soft limiter that lands the output near the ceiling while keeping the
+    # tone that was just shaped
+    out_rms = sqrt(mean(x * x)) + 1.0
+    x *= FINAL_DRIVE / out_rms
+    x = tanh(x / FINAL_SAT) * 32767.0
 
     # Hard safety clip
     clip(x, -32767.0, 32767.0, out=x)
