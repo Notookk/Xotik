@@ -13,3 +13,6 @@ xotik.session-journal
 
 # Ignore the local user session store (full account key)
 sessions/
+
+# Relay group memory (runtime data, machine-local)
+relay_groups.json

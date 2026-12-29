@@ -1,5 +1,5 @@
 # Import the bot command decorator and command prefix
-from core import XotikBot, handler
+from core import XotikBot, handler, owner
 
 # Import relay control functions and the engine stack
 from managers import start_relay, stop_relay, toggle_boost, stack
@@ -13,6 +13,13 @@ from asyncio import sleep
 # Import __main__ module to access global ghost client
 import __main__
 
+# Import the user account client (used to resolve group names)
+from clients import xotik, xotik_bot
+
+# Import Telethon events and inline buttons
+from telethon import events
+from telethon.tl.custom import Button
+
 # Import PyTgCalls media and recording types
 from pytgcalls.types import MediaStream, ExternalMedia, RecordStream
 
@@ -22,45 +29,81 @@ from pytgcalls.types.raw import AudioParameters
 # Import the FX panel
 from xotik.plugins.jutsu.relay_panel import show_fx_panel
 
+# Import the persistent group memory and the screen-share bridge
+from xotik.plugins.jutsu.relay_store import GROUPS, PENDING, remember
+from xotik.plugins.jutsu import screen_share
 
-# Bot command: /relay <source_chat_id> <target_chat_id>
-# Live relay: records source VC frames and re-sends them into the target VC.
-@XotikBot(pattern=rf"^\{handler}relay(?![A-Za-z])")
-async def live_vc_fight(event):
-    # Parse command arguments
-    args = event.raw_text.split()
 
-    # Ensure source and target are provided
-    if len(args) < 3:
-        return await event.reply("Usage: /relay <source> <target>")
+# Audio format used everywhere (48 kHz mono - see the note below)
+AUDIO = AudioParameters(48000, 1)
 
-    # Extract source and target chat IDs
-    source = int(args[1])
-    target = int(args[2])
+# Usage text shown on blank /relay
+RELAY_USAGE = (
+    "Usage: /relay <source_id> <target_id>\n\n"
+    "Or tap SOURCE then TARGET below - the relay starts "
+    "automatically once both are picked:"
+)
 
+
+# Short display name for a picker button
+def _label(name):
+    name = (name or "").strip() or "?"
+    return name if len(name) <= 24 else name[:23] + "…"
+
+
+# Build the one-tap picker from the remembered group sets
+def relay_picker_buttons():
+    src_all = [
+        Button.inline(f"📡 {_label(n)}", f'relay:src:{cid}'.encode())
+        for cid, n in sorted(GROUPS["source"].items())
+    ]
+    tgt_all = [
+        Button.inline(f"🔊 {_label(n)}", f'relay:tgt:{cid}'.encode())
+        for cid, n in sorted(GROUPS["target"].items())
+    ]
+
+    def _rows(header, buttons):
+        out = []
+        if buttons:
+            for i in range(0, min(len(buttons), 8), 2):
+                out.append(buttons[i:i + 2])
+            out[0] = [Button.inline(header, b'relay:none')] + out[0]
+        return out
+
+    rows = _rows("SOURCE 👇", src_all) + _rows("TARGET 👇", tgt_all)
+    return rows or None
+
+
+# Best-effort group name lookup through the user account
+async def _chat_name(chat_id):
+    try:
+        ent = await xotik.get_entity(int(chat_id))
+        return getattr(ent, "title", None) or getattr(
+            ent, "first_name", None
+        ) or str(chat_id)
+    except Exception:
+        return str(chat_id)
+
+
+# Shared relay startup (used by both the command and the button picker)
+async def _start_relay(carrier, source, target):
     # Reject relaying a chat into itself: the boosted output would loop
     # back into the same call (self-echo / runaway feedback)
     if source == target:
-        return await event.reply("Source and target must be different chats.")
+        return await carrier.respond("Source and target must be different.")
 
-    # Get ghost client instance
     ghost = getattr(__main__, "ghost", None)
-
-    # The voice engine needs an active user session
     if ghost is None:
-        return await event.reply("User session is not active. Use /login, then restart the bot.")
+        return await carrier.respond(
+            "User session is not active. Use /login, then restart the bot."
+        )
 
-    # Notify initialization
-    await event.reply("Establishing relay...")
+    await carrier.respond("Establishing relay...")
 
-    # Define audio parameters.
-    # IMPORTANT: in pytgcalls 2.x the first argument is the SAMPLE RATE
-    # (see AudioQuality: STUDIO=96000, HIGH=48000), NOT an Opus bitrate.
-    # 48000 Hz mono is the required Telegram VC format: 20 ms = 960 int16
-    # samples, which is exactly what the boost chain and send_frame expect.
-    # A wrong sample rate (e.g. 64000) makes the relay play fast and shifts
-    # the voice pitch up - the "child voice" bug.
-    AUDIO = AudioParameters(48000, 1)
+    # NOTE on AUDIO above: in pytgcalls 2.x the first AudioParameters
+    # argument is the SAMPLE RATE, not an Opus bitrate. 48000 Hz mono is
+    # the required Telegram VC format: 20 ms = 960 int16 samples. A wrong
+    # sample rate shifts the pitch up (the old "child voice" bug).
 
     try:
         # Start audio stream and recording on source
@@ -77,8 +120,7 @@ async def live_vc_fight(event):
             await engine.play(target, MediaStream(ExternalMedia.AUDIO, AUDIO))
 
     except Exception as e:
-        # Handle errors during setup
-        return await event.reply(f"Error: {e}")
+        return await carrier.respond(f"Error: {e}")
 
     # Activate relay between source and target
     start_relay(source, target)
@@ -87,13 +129,70 @@ async def live_vc_fight(event):
     __main__.relay_source = source
     __main__.relay_target = target
 
+    # Store both groups (with names) so future blank /relay offers
+    # one-tap picker buttons
+    remember("source", source, await _chat_name(source))
+    remember("target", target, await _chat_name(target))
+
     # Confirm relay activation
-    panel = await event.reply(
+    await carrier.respond(
         f"Live Relay Activated\n\nSource: `{source}`\nTarget: `{target}`"
     )
 
-    # Show the live FX control panel (loudness / bass / echo / boost / stop)
-    await show_fx_panel(event)
+    # Show the live FX control panel (loudness / bass / echo / boost /
+    # screen share / stop)
+    await show_fx_panel(carrier)
+
+
+# Bot command: /relay <source_chat_id> <target_chat_id>
+# Live relay: records source VC frames and re-sends them into the target VC.
+@XotikBot(pattern=rf"^\{handler}relay(?![A-Za-z])")
+async def live_vc_fight(event):
+    # Parse command arguments
+    args = event.raw_text.split()
+
+    # Blank /relay: show usage + the one-tap picker of remembered groups
+    if len(args) < 3:
+        return await event.reply(
+            RELAY_USAGE,
+            buttons=relay_picker_buttons(),
+        )
+
+    await _start_relay(event, int(args[1]), int(args[2]))
+
+
+# Picker callbacks: tap SOURCE then TARGET; both set -> relay starts
+@xotik_bot.on(events.CallbackQuery(pattern=b'^relay:(src|tgt):'))
+async def relay_pick(event):
+    if event.original_update.user_id != owner:
+        return
+
+    _, short, cid = event.data.decode().split(":")
+    role = "source" if short == "src" else "target"
+    other = "target" if role == "source" else "source"
+
+    PENDING[role] = int(cid)
+    name = GROUPS[role].get(int(cid), str(cid))
+
+    if PENDING[other] is None:
+        await event.answer(
+            f"{name} set as {role}. Now pick the {other}.",
+        )
+        return
+
+    source = PENDING["source"]
+    target = PENDING["target"]
+    PENDING["source"] = None
+    PENDING["target"] = None
+
+    await event.answer()
+    await _start_relay(event, source, target)
+
+
+# Inert picker label buttons
+@xotik_bot.on(events.CallbackQuery(pattern=b'^relay:none$'))
+async def relay_pick_label(event):
+    await event.answer()
 
 
 # Bot command: /relayboost — make sure boost is ON for the live relay
@@ -106,42 +205,47 @@ async def live_boost(event):
     await event.reply("Relay Boost Activated")
 
 
-# Bot command: /relaystop — stop the live relay
-@XotikBot(pattern=rf"^\{handler}relaystop(?![A-Za-z])")
-async def stop_live(event):
-    # Get ghost client instance
-    ghost = getattr(__main__, "ghost", None)
-
-    # Get the relay's source/target before stopping it
-    source = getattr(__main__, "relay_source", None)
-    target = getattr(__main__, "relay_target", None)
-
-    # Stop active relay
+# Full relay teardown: DSP, screen share / presentation, VC leaves
+async def _teardown(source, target):
     stop_relay()
+    await screen_share.stop_all()
+
+    ghost = getattr(__main__, "ghost", None)
+    if ghost is None:
+        return []
 
     # Leave every voice call the account joined for the relay.
     # Without this the account stays silently connected in both VCs.
     left = []
-    if ghost is not None:
-        for chat in (source, target):
-            if chat is None:
-                continue
-            try:
-                await ghost.leave_call(chat)
-                left.append(str(chat))
-            except Exception as e:
-                # A failed leave must not abort the others
-                print("Relay leave error:", e)
-            await sleep(0.3)
+    for chat in (source, target):
+        if chat is None:
+            continue
+        try:
+            await ghost.leave_call(chat)
+            left.append(str(chat))
+        except Exception as e:
+            # A failed leave must not abort the others
+            print("Relay leave error:", e)
+        await sleep(0.3)
 
-        # Also remove any stacked engines from the target call
-        for engine in stack:
-            try:
-                await engine.leave_call(target)
-            except Exception as e:
-                print("Stack leave error:", e)
+    # Also remove any stacked engines from the target call
+    for engine in stack:
+        try:
+            await engine.leave_call(target)
+        except Exception as e:
+            print("Stack leave error:", e)
 
-    # Confirm relay stopped
+    return left
+
+
+# Bot command: /relaystop — stop the live relay
+@XotikBot(pattern=rf"^\{handler}relaystop(?![A-Za-z])")
+async def stop_live(event):
+    source = getattr(__main__, "relay_source", None)
+    target = getattr(__main__, "relay_target", None)
+
+    left = await _teardown(source, target)
+
     if left:
         await event.reply(f"Live Relay Stopped\nLeft VCs: `{', '.join(left)}`")
     else:

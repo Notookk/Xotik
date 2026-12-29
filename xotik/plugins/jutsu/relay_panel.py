@@ -21,6 +21,9 @@ from managers import (
 # frozen snapshot, which made the +/- buttons appear dead.
 from managers import stream_manager as sm
 
+# Import the screen-share bridge
+from xotik.plugins.jutsu import screen_share
+
 # Import __main__ for the ghost client (used by stop-and-leave)
 import __main__
 
@@ -38,7 +41,7 @@ PRES_STEP = 1       # dB per tap
 # Build the panel keyboard. + / - rows under each control.
 def panel_keyboard():
     boost_label = "ON" if relay_state["boost"] else "OFF"
-    return [
+    rows = [
         [Button.inline(f"Loudness: {sm.loudness_mode}", b'fx:loud:cycle')],
         [Button.inline("Bass Cut (dB)", b'fx:none'),
          Button.inline("−", b'fx:bass:-'),
@@ -53,12 +56,24 @@ def panel_keyboard():
          Button.inline(f"{sm.echo_gain:.2f}", b'fx:none'),
          Button.inline("+", b'fx:echo:+')],
         [Button.inline(f"Boost: {boost_label}", b'fx:boost')],
-        [Button.inline("⏹ Stop Relay & Leave", b'fx:stop')],
     ]
+    rows.append([
+        Button.inline("🖥 Share Screen", b'fx:screen:on'),
+        Button.inline("⏹ Stop Screen", b'fx:screen:off'),
+    ])
+    rows.append(
+        [Button.inline("⏹ Stop Relay & Leave", b'fx:stop')],
+    )
+    return rows
 
 
 # Build the panel text with the live numeric values
 def panel_text():
+    target = getattr(__main__, "relay_target", None)
+    screen = (
+        "ON" if target is not None and screen_share.is_active(target)
+        else "OFF"
+    )
     return (
         "🎚 Relay FX Panel\n\n"
         f"Loudness preset: {sm.loudness_mode}\n"
@@ -66,6 +81,7 @@ def panel_text():
         f"Presence: {int(sm.PK_GAIN_DB)} dB  (more = more midrange bite)\n"
         f"Echo: {sm.echo_gain:.2f}  (0 = off, max 0.9)\n"
         f"Boost: {'ON' if relay_state['boost'] else 'OFF'}\n\n"
+        f"Screen Share: {screen}\n"
         "Use − / + to fine-tune. Changes apply to the next audio frames."
     )
 
@@ -113,29 +129,40 @@ async def fx_panel(event):
     elif data == 'fx:boost':
         toggle_boost()
 
+    # Start the static-image screen share on the relay target
+    elif data == 'fx:screen:on':
+        target = getattr(__main__, "relay_target", None)
+        if target is None:
+            await event.answer("No active relay target.", alert=True)
+            return
+        try:
+            started = await screen_share.start(target)
+            await event.answer(
+                "Screen share started" if started
+                else "Screen share already running",
+            )
+        except Exception as e:
+            await event.answer(f"Screen share failed: {e}", alert=True)
+            return
+
+    # Stop the screen share on the relay target
+    elif data == 'fx:screen:off':
+        target = getattr(__main__, "relay_target", None)
+        if target is None:
+            await event.answer("No active relay target.", alert=True)
+            return
+        stopped = await screen_share.stop(target)
+        await event.answer(
+            "Screen share stopped" if stopped
+            else "Screen share was not running",
+        )
+
     # Stop the relay and leave all VCs
     elif data == 'fx:stop':
-        ghost = getattr(__main__, "ghost", None)
         source = getattr(__main__, "relay_source", None)
         target = getattr(__main__, "relay_target", None)
-        stop_relay()
-        left = []
-        if ghost is not None:
-            from asyncio import sleep
-            for chat in (source, target):
-                if chat is None:
-                    continue
-                try:
-                    await ghost.leave_call(chat)
-                    left.append(str(chat))
-                except Exception as e:
-                    print("Panel leave error:", e)
-                await sleep(0.3)
-            for engine in stack:
-                try:
-                    await engine.leave_call(target)
-                except Exception:
-                    pass
+        from xotik.plugins.jutsu.shadow_clone import _teardown
+        left = await _teardown(source, target)
         await event.edit(f"Relay stopped. Left VCs: `{', '.join(left) or 'none'}`", buttons=None)
         return
 
