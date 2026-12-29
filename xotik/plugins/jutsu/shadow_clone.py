@@ -96,6 +96,24 @@ def relay_list_text(role):
     return line
 
 
+# Role from a callback payload. The payloads are:
+#   relay:list:<role>  -> the role list to open
+#   relay:<src|tgt>:<id> -> a group pick
+def _role_from_data(data):
+    parts = data.decode().split(":")
+    if len(parts) < 3:
+        return None
+    # relay:list:<role>
+    if parts[1] == "list":
+        return parts[2] if parts[2] in ("source", "target") else None
+    # relay:<src|tgt>:<chat_id>
+    if parts[1] == "src":
+        return "source"
+    if parts[1] == "tgt":
+        return "target"
+    return None
+
+
 # Best-effort group name lookup through the user account
 async def _chat_name(chat_id):
     try:
@@ -232,7 +250,10 @@ async def relay_open_list(event):
     if event.original_update.user_id != owner:
         return
 
-    role = event.data.decode().split(":")[1]
+    role = _role_from_data(event.data)
+    if role is None:
+        return await event.answer("Unknown list.")
+
     await event.answer()
     try:
         await event.edit(
