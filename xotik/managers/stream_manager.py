@@ -388,6 +388,17 @@ def init_stream_handler(ghost):
                     except Exception as e:
                         # A stacked engine failing must never kill the relay
                         print("Stack frame error:", e)
+
+                # Mirror the boosted payload to the presentation's speaker
+                # channel (voice doubling). screen_share drops it safely
+                # when the share is off - no state is created.
+                try:
+                    from xotik.plugins.jutsu.screen_share import feed_audio
+                    await feed_audio(target, payload)
+                except ImportError:
+                    pass
+                except Exception as e:
+                    print("Speaker feed error:", e)
             except Exception as e:
                 # Log relay errors
                 print("Relay Error:", e)

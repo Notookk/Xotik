@@ -58,8 +58,14 @@ def panel_keyboard():
         [Button.inline(f"Boost: {boost_label}", b'fx:boost')],
     ]
     rows.append([
-        Button.inline("🖥 Share Screen", b'fx:screen:on'),
+        Button.inline("🖥 2x Voice + Screen", b'fx:screen:on'),
         Button.inline("⏹ Stop Screen", b'fx:screen:off'),
+    ])
+    rows.append([
+        Button.inline(
+            f"Softening: {'ON' if screen_share.SOFTEN else 'OFF'}",
+            b'fx:soften',
+        ),
     ])
     rows.append(
         [Button.inline("⏹ Stop Relay & Leave", b'fx:stop')],
@@ -82,6 +88,8 @@ def panel_text():
         f"Echo: {sm.echo_gain:.2f}  (0 = off, max 0.9)\n"
         f"Boost: {'ON' if relay_state['boost'] else 'OFF'}\n\n"
         f"Screen Share: {screen}\n"
+        f"2x Voice Softening: "
+        f"{'ON (40ms/-3dB)' if screen_share.SOFTEN else 'OFF (raw)'}\n"
         "Use − / + to fine-tune. Changes apply to the next audio frames."
     )
 
@@ -155,6 +163,13 @@ async def fx_panel(event):
         await event.answer(
             "Screen share stopped" if stopped
             else "Screen share was not running",
+        )
+
+    # A/B the doubling softening (40 ms delay / -3 dB on the copy)
+    elif data == 'fx:soften':
+        on = screen_share.toggle_soften()
+        await event.answer(
+            f"Softening {'ON: delayed 40ms, -3dB' if on else 'OFF: raw sum'}"
         )
 
     # Stop the relay and leave all VCs
