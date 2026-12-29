@@ -40,8 +40,9 @@ AUDIO = AudioParameters(48000, 1)
 # Usage text shown on blank /relay
 RELAY_USAGE = (
     "Usage: /relay <source_id> <target_id>\n\n"
-    "Or tap SOURCE then TARGET below - the relay starts "
-    "automatically once both are picked:"
+    "Or tap SOURCE or TARGET below to open the remembered "
+    "group list - the relay starts automatically once both "
+    "are picked:"
 )
 
 
@@ -51,27 +52,48 @@ def _label(name):
     return name if len(name) <= 24 else name[:23] + "…"
 
 
-# Build the one-tap picker from the remembered group sets
-def relay_picker_buttons():
-    src_all = [
-        Button.inline(f"📡 {_label(n)}", f'relay:src:{cid}'.encode())
-        for cid, n in sorted(GROUPS["source"].items())
-    ]
-    tgt_all = [
-        Button.inline(f"🔊 {_label(n)}", f'relay:tgt:{cid}'.encode())
-        for cid, n in sorted(GROUPS["target"].items())
+# Top level of the picker: only the two role buttons
+def relay_menu_buttons():
+    return [
+        [
+            Button.inline("📡 Source", b'relay:list:source'),
+            Button.inline("🔊 Target", b'relay:list:target'),
+        ]
     ]
 
-    def _rows(header, buttons):
-        out = []
-        if buttons:
-            for i in range(0, min(len(buttons), 8), 2):
-                out.append(buttons[i:i + 2])
-            out[0] = [Button.inline(header, b'relay:none')] + out[0]
-        return out
 
-    rows = _rows("SOURCE 👇", src_all) + _rows("TARGET 👇", tgt_all)
-    return rows or None
+# Group list for one role, with a Back button on the last row
+def relay_list_buttons(role):
+    short = "src" if role == "source" else "tgt"
+    icon = "📡" if role == "source" else "🔊"
+
+    buttons = [
+        Button.inline(f"{icon} {_label(n)}", f'relay:{short}:{cid}'.encode())
+        for cid, n in sorted(GROUPS[role].items())
+    ]
+
+    rows = []
+    for i in range(0, min(len(buttons), 12), 2):
+        rows.append(buttons[i:i + 2])
+    if not rows:
+        rows.append([Button.inline("No groups remembered yet", b'relay:none')])
+    rows.append([Button.inline("⬅️ Back", b'relay:back')])
+    return rows
+
+
+# Text shown above the group list
+def relay_list_text(role):
+    other = "target" if role == "source" else "source"
+    picked = PENDING.get(role)
+    line = f"Pick the {role.upper()} group:"
+    if picked is not None:
+        line += f"\n✅ {role.title()} set: {GROUPS[role].get(picked, picked)}"
+    if PENDING.get(other) is not None:
+        line += (
+            f"\n✅ {other.title()} set: "
+            f"{GROUPS[other].get(PENDING[other], PENDING[other])}"
+        )
+    return line
 
 
 # Best-effort group name lookup through the user account
@@ -155,7 +177,7 @@ async def live_vc_fight(event):
     if len(args) < 3:
         return await event.reply(
             RELAY_USAGE,
-            buttons=relay_picker_buttons(),
+            buttons=relay_menu_buttons(),
         )
 
     await _start_relay(event, int(args[1]), int(args[2]))
@@ -178,6 +200,15 @@ async def relay_pick(event):
         await event.answer(
             f"{name} set as {role}. Now pick the {other}.",
         )
+        # Swap the panel to the other role's list so the next tap is
+        # one button away
+        try:
+            await event.edit(
+                relay_list_text(other),
+                buttons=relay_list_buttons(other),
+            )
+        except Exception:
+            pass
         return
 
     source = PENDING["source"]
@@ -193,6 +224,36 @@ async def relay_pick(event):
 @xotik_bot.on(events.CallbackQuery(pattern=b'^relay:none$'))
 async def relay_pick_label(event):
     await event.answer()
+
+
+# Open the remembered group list for one role
+@xotik_bot.on(events.CallbackQuery(pattern=b'^relay:list:(source|target)$'))
+async def relay_open_list(event):
+    if event.original_update.user_id != owner:
+        return
+
+    role = event.data.decode().split(":")[1]
+    await event.answer()
+    try:
+        await event.edit(
+            relay_list_text(role),
+            buttons=relay_list_buttons(role),
+        )
+    except Exception as e:
+        print("Relay list edit error:", e)
+
+
+# Back button: return to the top-level Source/Target menu
+@xotik_bot.on(events.CallbackQuery(pattern=b'^relay:back$'))
+async def relay_back(event):
+    if event.original_update.user_id != owner:
+        return
+
+    await event.answer()
+    try:
+        await event.edit(RELAY_USAGE, buttons=relay_menu_buttons())
+    except Exception as e:
+        print("Relay back edit error:", e)
 
 
 # Bot command: /relayboost — make sure boost is ON for the live relay
