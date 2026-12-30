@@ -140,10 +140,11 @@ async def _start_relay(carrier, source, target):
 
     await carrier.respond("Establishing relay...")
 
-    # NOTE on AUDIO above: in pytgcalls 2.x the first AudioParameters
-    # argument is the SAMPLE RATE, not an Opus bitrate. 48000 Hz mono is
-    # the required Telegram VC format: 20 ms = 960 int16 samples. A wrong
-    # sample rate shifts the pitch up (the old "child voice" bug).
+    # NOTE on AUDIO above: the first AudioParameters argument is the
+    # SAMPLE RATE, not an Opus bitrate. 48000 Hz mono is the required
+    # Telegram VC format (ntgcalls consumes 10 ms = 480 int16 samples
+    # per frame). A wrong sample rate shifts the pitch up (the old
+    # "child voice" bug).
 
     try:
         # Start audio stream and recording on source

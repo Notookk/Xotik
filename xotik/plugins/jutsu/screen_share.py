@@ -1,9 +1,11 @@
 # Screen-share + voice-doubling bridge for the relay target call.
 #
-# Mechanism (verified against pytgcalls 2.1.1 / ntgcalls 1.3.x source):
+# Mechanism (verified against pytgcalls 4.0.0rc2 / ntgcalls 4.0.0rc6
+# source):
 #   1. The Screen capture slot is armed as an EXTERNAL source with a raw
-#      Stream update. On an active call play() only reconfigures sources
-#      (set_stream_sources), it never rejoins the call.
+#      Stream update. On an active call play() reconfigures sources
+#      (set_stream_sources) and, when a screen source is present, also
+#      joins the presentation connection. It never rejoins the call.
 #   2. The presentation (screen-share) connection is joined via pytgcalls'
 #      internal _join_presentation, which Telegram clients render as the
 #      standard "sharing screen" badge.
@@ -18,15 +20,30 @@
 # in mediaChannelDescriptionsFill). The relay frame handler feeds the
 # boosted payload to feed_audio(), which mirrors it to Device.SPEAKER.
 #
+# ROOT CAUSE OF THE OLD "NO LOUDER" BEHAVIOUR (fixed in ntgcalls
+# 4.0.0-rc01, commit d88e4d01 "Sent The Screen Sharing Audio With The
+# Call Codecs", 2026-12-02):
+#   In ntgcalls <= 3.1.0-beta01 (including the old 1.3.x pin), the
+#   presentation connect() copied the audio payload types / RTP
+#   extensions from the PRESENTATION connection's own mediaConfig, which
+#   is still empty at connect time. OutgoingAudioChannel therefore built
+#   the audio channel with ZERO codecs, so the second audio channel never
+#   encoded or sent RTP: the local send_frame(SPEAKER) calls succeeded,
+#   but nothing reached the far end. The fix copies the audio codecs
+#   from the MAIN connection. py-tgcalls 4.0.0rc2 + ntgcalls 4.0.0rc6
+#   include this fix.
+#
 # Known limits (accepted by design):
-#   - RMS does NOT increase (both channels already near the int16
-#     ceiling); the gain is +3-4 dB perceived loudness from far-end
-#     summation of two near-square waves.
+#   - The second copy carries the SAME boosted payload, which already
+#     sits near the int16 ceiling, so it is a doubling/coherence effect,
+#     not a guaranteed loudness multiplier; verify live levels on the
+#     far end (Desktop + mobile).
 #   - The "sharing screen" badge is public.
 #   - Some mobile builds may only play presentation audio while the
 #     screencast tile is open.
 #   - _join_presentation is a private pytgcalls API; re-test on upgrade
-#     (pytgcalls is pinned to 2.1.1 / ntgcalls 1.3.x for this reason).
+#     (pinned to py-tgcalls 4.0.0rc2 / ntgcalls 4.0.0rc6, where it exists
+#     and the presentation audio codec bug is fixed).
 #
 # The image is decoded once with Pillow, converted to I420 and cached in
 # memory, so the per-frame CPU cost is a few memcpy-sized copies.
@@ -70,7 +87,9 @@ STATE = {}
 
 # Voice doubling modes.
 #
-# MEASURED (real GOD chain, far end modelled as sum -> DAC clip):
+# LOCAL MODEL (real GOD chain, far end modelled as sum -> DAC clip; this
+# was computed before the second channel actually transmitted RTP, so it
+# is a model, not a far-end listening test):
 #   single channel                -> 87.5% of the int16 ceiling
 #   ALIGNED copy (0 ms, unity)    -> 86.9%  ( -0.06 dB, and +0.59 dB
 #                                     when the two paths are in sync)
@@ -83,6 +102,7 @@ STATE = {}
 # The old default (20 ms / -3 dB) was actively harmful: it cost 1.7 dB
 # at the far end. ALIGNED is the best of the doubling options and is
 # also what produces the audible "doubled voice" colouration.
+# Live far-end A/B is the deciding check now that the copy really sends.
 #
 # DELAY NOTE: the relay payload is ONE ntgcalls audio frame = 960 bytes
 # = 480 int16 samples @ 48 kHz = 10 ms (AudioSink::frameSize). Two
@@ -94,9 +114,10 @@ doubling_mode = DOUBLING_ALIGNED
 SOFTEN_DELAY_FRAMES = 2   # 2 x 10 ms frames = 20 ms
 SOFTEN_GAIN = 0.7         # ~ -3 dB
 
-# Live counters, so the panel can PROVE that the second channel is
-# actually transmitting (speaker_frames rising = the copy is on the
-# wire; speaker_errors rising = the presentation is down).
+# Live counters, so the panel can show that the second-channel sends are
+# being accepted locally (speaker_frames rising = send_frame(SPEAKER)
+# succeeded; speaker_errors rising = the presentation is down/missing).
+# These are local send counters, not a far-end audibility measurement.
 STATS = {
     "screen_frames": 0,
     "speaker_frames": 0,
@@ -143,9 +164,10 @@ def _load_frame():
     _I420 = y.tobytes() + cb.tobytes() + cr.tobytes()
 
 
-# Raw Stream that arms BOTH capture sources as external on the active
-# call: the microphone stays external (relay audio keeps flowing) and
-# the screen slot opens for send_frame().
+# Raw Stream that arms ALL capture sources as external on the active
+# call: the microphone stays external (relay audio keeps flowing), the
+# speaker slot opens the presentation audio channel (voice doubling),
+# and the screen slot opens for send_frame().
 def _arm_stream():
     return Stream(
         microphone=AudioStream(MediaSource.EXTERNAL, "", AUDIO_PARAMS),
@@ -275,10 +297,13 @@ async def start(chat_id):
 
     _load_frame()
 
-    # 1. Arm the external screen source on the active call
+    # 1. Arm the external screen/speaker sources on the active call.
+    #    In pytgcalls 4.x play() also joins the presentation connection
+    #    when a screen source is present.
     await ghost.play(chat_id, _arm_stream())
 
-    # 2. Join the presentation connection (screen tracks attach here)
+    # 2. Join the presentation connection (no-op if play() already did;
+    #    kept as the explicit guarantee that screen/speaker tracks attach)
     await ghost._join_presentation(chat_id, True)
 
     # 3. Start the frame pump

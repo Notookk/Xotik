@@ -329,18 +329,46 @@ wheels = [
 
 [[package]]
 name = "ntgcalls"
-version = "1.3.4"
+version = "4.0.0rc6"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/15/e6/e74d1d52063a19e421679a6f7aef9c3705c0790a2fdbb844abf68150e266/ntgcalls-1.3.4.tar.gz", hash = "sha256:848d9cbe9f1bb5a67c51e9d9e793201a28461bc531be393c32466aee5b1fc47d", size = 9025135, upload-time = "2025-04-19T12:43:07.331Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/58/56/9c422cfa29bb2c3cffdba479fb2b8fd94dba8fb558b8ab3eb602c431f154/ntgcalls-4.0.0rc6.tar.gz", hash = "sha256:341fbf68fa083ecac2f8a1b07c2c933c208def0b236899dfee6868f15c22c7e2", size = 55634249, upload-time = "2026-12-30T07:24:02.628Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/34/36/74c2f04a80eb6cd55f743fde830b2dba5ca0662723930448f2b21eab2447/ntgcalls-1.3.4-cp312-cp312-macosx_12_0_arm64.whl", hash = "sha256:709e8c21ee46eb6d561b0b64c94c137fb5d117b117b93fcb11d1b1af4b23c5cc", size = 6949049, upload-time = "2025-04-19T12:42:37.605Z" },
-    { url = "https://files.pythonhosted.org/packages/86/8f/c6358a831eface7f0a98cfb260212b8c671a246cfb404e509c7582d31dc1/ntgcalls-1.3.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:f92d914115d0a85971232e9b185a3c6e25c403654944bc8c9748892a1cdf6547", size = 25827485, upload-time = "2025-04-19T12:42:39.585Z" },
-    { url = "https://files.pythonhosted.org/packages/31/e8/883157f8c21dd31a1a930ee942c7ee616f8a7e840698ea8fb013221fa503/ntgcalls-1.3.4-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:8e405b076363d44cf4937a8d39006b48fbb31ff9781f3dcbd5440bab3442e765", size = 23572211, upload-time = "2025-04-19T12:42:42.162Z" },
-    { url = "https://files.pythonhosted.org/packages/04/00/60d938fb534dd0070ce06ede94f3e7e13296e9ca3cdd4c4a798b7f41741a/ntgcalls-1.3.4-cp312-cp312-win_amd64.whl", hash = "sha256:cf063358be3cbd3ed668afb75cb39d4c2675e5acfb3a9722caea431eba8fa0a2", size = 7970059, upload-time = "2025-04-19T12:42:45.758Z" },
-    { url = "https://files.pythonhosted.org/packages/08/dc/b9a69008d61d42db4f1fb48101b05b3c742098c0476d5d138d44375959e0/ntgcalls-1.3.4-cp313-cp313-macosx_12_0_arm64.whl", hash = "sha256:13069ad59342355f79566e7f22d7a7299666e2484538a636e2c418a6fe96f99e", size = 6949179, upload-time = "2025-04-19T12:42:47.894Z" },
-    { url = "https://files.pythonhosted.org/packages/7b/1a/11b8797bbb5b7c6385b15788229547ff69d5650c4a9e5b718bf3d6432eb2/ntgcalls-1.3.4-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:cf1b0e02aa2756d46ef99d62fc15035475b11f14e3d6bee3324edcb198136194", size = 25827663, upload-time = "2025-04-19T12:42:50.403Z" },
-    { url = "https://files.pythonhosted.org/packages/e9/b7/b3e01359691827649a78656b29a05ecd102a38fd64ee1636a46b3cd0c3f2/ntgcalls-1.3.4-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:35d091b316642aa2666aee55b52101793c513d1e01b7358b4d1206c4775b72f1", size = 23571674, upload-time = "2025-04-19T12:42:53.021Z" },
-    { url = "https://files.pythonhosted.org/packages/3d/80/42db014f90d70f8ae763a825676e6c0cd7ade565bade4993a9dd5718a16c/ntgcalls-1.3.4-cp313-cp313-win_amd64.whl", hash = "sha256:a1ba49d0a8be541b2a8920691f66beaa0bf773bff413fab89f9c155b3f8df3f7", size = 7969962, upload-time = "2025-04-19T12:42:55.675Z" },
+    { url = "https://files.pythonhosted.org/packages/54/a4/e10bad8bc1f4a124c5fccea42294d6ad2cd65d4e3b8ba388dc3747de2be9/ntgcalls-4.0.0rc6-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:8eeaea1cdfdeaaa4872e302da4e9c0b54b4832dede32978e41bdbe5639320a95", size = 13159164, upload-time = "2026-12-30T07:22:34.809Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/23/e8cd200972d9a5cd2968cece6e21b58b2e8bbac380ea9c61ecea04426a24/ntgcalls-4.0.0rc6-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:8e40c341cf16064eac94678b1af34e22bf7fa6a275115e502fde958a24a42608", size = 20415459, upload-time = "2026-12-30T07:22:36.962Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/fd/58c961d1dc0ccda525c0c49e78fcab5e875aea85bb3b4b66612dacce9532/ntgcalls-4.0.0rc6-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:6e53c5b808cdc09a9637c7d0d21458806d0c7782755762deab40b2cf1fd83f46", size = 23638076, upload-time = "2026-12-30T07:22:39.189Z" },
+    { url = "https://files.pythonhosted.org/packages/10/5a/d931323afd99e4f2875909236c5a76b9a64679d565ae2d75514475f1fad0/ntgcalls-4.0.0rc6-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:aba9fa05ee5078d4d07685870df45df44f1c8d3414144bb62f0920eac6e8c3d9", size = 21901039, upload-time = "2026-12-30T07:22:41.715Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/3d/58dd7ae8301b3b22e6b9a7c3acd55c6c056218453c2aa91fe22432bb9b08/ntgcalls-4.0.0rc6-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:7d3c2fcc5d251b2f9c5e8f4e2500ab5779a98d8349f21e6971c55e232412e70e", size = 23491441, upload-time = "2026-12-30T07:22:44.43Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/dd/1eb33e174169cbb1a48bdd20194233d32e14902ab96b18a9bffae852ea23/ntgcalls-4.0.0rc6-cp312-cp312-win_amd64.whl", hash = "sha256:d78b6e28c3c19d347cc39dd87c4e02133f11323b4cf67476f5773ae0b1c85e6a", size = 62759476, upload-time = "2026-12-30T07:22:47.396Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/d3/8f06b9fa08813f995c52451fa5267fe1653df3360270912a6611d82da824/ntgcalls-4.0.0rc6-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:8bf810ce3b0b4fba1c7e9b87ca0f2c1660c74d0f288e36dac8bc37de8cff33b9", size = 13159002, upload-time = "2026-12-30T07:22:49.848Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/d2/79e313155ee05f9e05844ef790f004a6dd54b564e4ffef4ac60aba3a8ee8/ntgcalls-4.0.0rc6-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:1e0600ff5d03645a58c6c12600aba5a493080131aeaa828571c5e1c5de7850c9", size = 20415246, upload-time = "2026-12-30T07:22:51.702Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/08/9ef8edcd3b41fff984efc096661b15f9f79af5b363e2edbe74b9407dfb2e/ntgcalls-4.0.0rc6-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:32f3add262a48e91377695f33605e9df93b985ea28f517b4eccb22136d9c6af2", size = 23638106, upload-time = "2026-12-30T07:22:53.824Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/ea/a5b0da3fcf1b0966f6765848bcfe735ec5f86978351f790c0cf36078b3be/ntgcalls-4.0.0rc6-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:78dfd558e84d0cdd092dd62552ab398e3cd91efe2455cacd37b1521f14001aba", size = 21901123, upload-time = "2026-12-30T07:22:56.201Z" },
+    { url = "https://files.pythonhosted.org/packages/35/4c/7ad7917ea8fb37ea7939cd2adf0e3d00fa27c4a9f66219edf3795a9b1e6a/ntgcalls-4.0.0rc6-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:b7c1d1677745fad16ca5fada9f80e7db4fb586fe9dbb5806f438236be183abdd", size = 23491538, upload-time = "2026-12-30T07:22:58.722Z" },
+    { url = "https://files.pythonhosted.org/packages/56/3d/a0774a6c4be753d3f73a82317908fe7ebdf3727b26a9a3f6a3dbf9865d3c/ntgcalls-4.0.0rc6-cp313-cp313-win_amd64.whl", hash = "sha256:5e4fc281b54fe1299becab94aea44871cb0f0693e40290e0c3d160ea53fc80ae", size = 62758688, upload-time = "2026-12-30T07:23:01.83Z" },
+    { url = "https://files.pythonhosted.org/packages/65/11/168b9c0890291974656dc879c55cbb0297b56551ae6327c16bc65d533dfc/ntgcalls-4.0.0rc6-cp314-cp314-macosx_14_0_arm64.whl", hash = "sha256:459900c3facacb3d89c2972896e09108a4c788a4d288c5992df5d21246f9039d", size = 13161131, upload-time = "2026-12-30T07:23:04.177Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/8c/ff8e69f01c94d365b7dc0092e90642c0b9c2b6ad386d769b99e003bf8ad9/ntgcalls-4.0.0rc6-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:1b183898758151f76c674f7393ffeba5abe4ee51d9b0683f66af562886e6aa00", size = 20415601, upload-time = "2026-12-30T07:23:06.504Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/99/807694cca7a0ea2c80221b82cf535976a6f2977dc5090227cb7de130925b/ntgcalls-4.0.0rc6-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:ab8af8892482ed1940bffb5bf07d6b55332cac32cf0846394b44bd435059baa3", size = 23638480, upload-time = "2026-12-30T07:23:08.809Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/00/b380fa29183e6f934ead04c47a03eecb6311e4c1f2b3ee68ab069454da19/ntgcalls-4.0.0rc6-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:5362467aa6689506a8660dee9fefe4c51f001d1d93db4f0dacd01e8d2705fdd4", size = 21900995, upload-time = "2026-12-30T07:23:11.333Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/1c/a371e90118e50b2bd201b6c65c43f97b4d8c0caa6ade53fcdc5dfcfc8156/ntgcalls-4.0.0rc6-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:3d11f7c0654f7520826b6ed6c72e42dac8bed853710b2bd30981539d5a5d61e5", size = 23492094, upload-time = "2026-12-30T07:23:13.616Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/bd/4ec155f5a630e660593a7e4e0b98d731ee120920e0950df4d2ff29aa4d58/ntgcalls-4.0.0rc6-cp314-cp314-win_amd64.whl", hash = "sha256:05395617ac9f9bb544ad829aea056ed19bb836552c186eb73f07b2ec0d6420b3", size = 63548893, upload-time = "2026-12-30T07:23:16.339Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/e1/f564fed71da7618aa073186e10673eef7482a4cc03140af79c88557b5b7c/ntgcalls-4.0.0rc6-cp314-cp314t-macosx_14_0_arm64.whl", hash = "sha256:392bce8b64f973271229e5ac45d9d2afad8c806e626b99684a0a8230609fb410", size = 13190797, upload-time = "2026-12-30T07:23:18.793Z" },
+    { url = "https://files.pythonhosted.org/packages/35/fe/918884fe0ea32d6cd38db59267904690a60b03b703948e5da4608823afaf/ntgcalls-4.0.0rc6-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:badf54af17c406b451a6aefab20de134430e263e58d8e208088a9c25415e264d", size = 20446005, upload-time = "2026-12-30T07:23:20.9Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/40/9b2eb83c09538ebb3d94ebafe5adb6eb35128b0f7902c3e1b05bf80ec625/ntgcalls-4.0.0rc6-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:29570af74bdadc26a183620f3f0cc0b5bf3d4d54a50880a4823b21e8bebb4de2", size = 23664626, upload-time = "2026-12-30T07:23:23.151Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/8a/41e1852872d76bc4b404baaeb7fe43d810bd62f08c26c13a60c3863c4c5f/ntgcalls-4.0.0rc6-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:c34fbd535cdc0ef3a0b741d2133a0cf6acdbc885ec90d27087d05dffe47fd0ce", size = 21937793, upload-time = "2026-12-30T07:23:25.765Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/68/adc412fa734474bebc94710e19408d16f4fd53120fc726db2078e5a28668/ntgcalls-4.0.0rc6-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:d04565c1bc28194004bfc5b5e4d21202a8ca63dc36266748f91efb3a6e5ff590", size = 23515804, upload-time = "2026-12-30T07:23:28.043Z" },
+    { url = "https://files.pythonhosted.org/packages/44/db/c0af0e8fdcb8bfba254c0c3dce4e6b775fb7bdbeee3b2ee5091f75946409/ntgcalls-4.0.0rc6-cp314-cp314t-win_amd64.whl", hash = "sha256:9051260d14e8d133476e980ace2558077271bb1a9ca622a4e663cb758600dcf2", size = 63639206, upload-time = "2026-12-30T07:23:30.833Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/52/2389329f30d700f3ab024439d153699cf3f2a45deb69bbc30e3bcd9e9abe/ntgcalls-4.0.0rc6-cp315-cp315-macosx_14_0_arm64.whl", hash = "sha256:9a9c21edffc8f1df5c95884497c769b12f015cb281434b7b52b743ff181983e3", size = 13161120, upload-time = "2026-12-30T07:23:33.248Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/1c/033baa1572cc6db9c7dc91725ab72f7b165510f85aafc7c5c33d19fb917c/ntgcalls-4.0.0rc6-cp315-cp315-manylinux_2_28_aarch64.whl", hash = "sha256:df0f81e34979f85fd88f28fa5c47d07cdb36a7430cced9dff0b1bdd56303dd4c", size = 20415566, upload-time = "2026-12-30T07:23:35.514Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/82/bf9d9edb06fa41d004b1f52599185e1ccf001507c0a2d8a3d0b58c18289a/ntgcalls-4.0.0rc6-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:4f0dfbc1f97be3edf9f0d49a68dd7b537098c2c3d93fd027912f435acf00b20d", size = 23638466, upload-time = "2026-12-30T07:23:37.906Z" },
+    { url = "https://files.pythonhosted.org/packages/11/45/5d5004bed2ac9ce83b9f726cc6dcc82ef77aced7439c9d732c14c2c21b66/ntgcalls-4.0.0rc6-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:4e9d2aeefd2a001f6e885ec3f1af08b7ab9c05c670cc144fe007771497a899f5", size = 21900999, upload-time = "2026-12-30T07:23:40.045Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/4b/259ea3fc89b3f2a30c2a2f95d4ba52a144bb1e3de1260e0fd2093d45c2e2/ntgcalls-4.0.0rc6-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:b07e3fcd86bb65a9b7370f01841f8eb3779194feb7656ecb09e56624daac4b8a", size = 23492060, upload-time = "2026-12-30T07:23:42.276Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/1e/b198d4e4f6cf9579de1ad2b2ec32566ec700453506990cf059eb699154d6/ntgcalls-4.0.0rc6-cp315-cp315-win_amd64.whl", hash = "sha256:b0416084c472e0241d1f2a10fa5fba367504d13a11005d3dcc7caed26279c7b8", size = 63548461, upload-time = "2026-12-30T07:23:44.906Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/6a/6d0ce6857ebf190d1e7ba5e22b62e7b2bffb67a0251d1c8d2430e5360ccc/ntgcalls-4.0.0rc6-cp315-cp315t-macosx_14_0_arm64.whl", hash = "sha256:7f3850b7cd604f7df36f40e7faa3aa92a158f8b7aa95a916e7e4d7b3af08b7c4", size = 13190720, upload-time = "2026-12-30T07:23:47.707Z" },
+    { url = "https://files.pythonhosted.org/packages/99/d6/cf437fa620bcc3870fc02cf86da12b82ca53356389e2238fed754b29ce8e/ntgcalls-4.0.0rc6-cp315-cp315t-manylinux_2_28_aarch64.whl", hash = "sha256:2770d42f5cc9ff936d3fbb68f056c4a7f08f53aeaf9235bd23016c0b19eb1b32", size = 20445604, upload-time = "2026-12-30T07:23:49.678Z" },
+    { url = "https://files.pythonhosted.org/packages/fa/a9/ad24fa949a6eac85913490e59d969988bd1d5e91ed4463a79db591eadc5b/ntgcalls-4.0.0rc6-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:b374613a45b381c0fd872e06a9300246d478ccc8a38bbdd30abdf525a542d532", size = 23664907, upload-time = "2026-12-30T07:23:51.913Z" },
+    { url = "https://files.pythonhosted.org/packages/64/72/92ca0b8a3a47a6816461d28461980c00b6694376125fa9cb3a303da55f3e/ntgcalls-4.0.0rc6-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:c7d1d21f683516d595b927403dce512f507101896d40d4285cbdfd4ee3ae032d", size = 21937595, upload-time = "2026-12-30T07:23:54.006Z" },
+    { url = "https://files.pythonhosted.org/packages/80/5e/bdcaaffe22b84619a68f3e8bf267228e088cba43a0616524e21f06b2967e/ntgcalls-4.0.0rc6-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:582172e2e59c089d3c7b65faaebed193ded428dbffefa3accc2b1ba7b1a2e50a", size = 23514986, upload-time = "2026-12-30T07:23:56.444Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/9b/e6e914f918737762952286b951ec8c7acb9962d18a1082c5474f45bb3d84/ntgcalls-4.0.0rc6-cp315-cp315t-win_amd64.whl", hash = "sha256:4af91b0feaac1a4509e00d8a5890efe5a81fee8a47419a49defb193ffdf4f8e2", size = 63636402, upload-time = "2026-12-30T07:23:59.421Z" },
 ]
 
 [[package]]
@@ -411,6 +439,82 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/65/ee/299d360cdc32edc7d2cf530f3accf79c4fca01e96ffc950d8a52213bd8e4/packaging-26.0.tar.gz", hash = "sha256:00243ae351a257117b6a241061796684b084ed1c516a08c48a3f7e147a9d80b4", size = 143416, upload-time = "2026-01-21T20:50:39.064Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b7/b9/c538f279a4e237a006a2c98387d081e9eb060d203d8ed34467cc0f0b9b53/packaging-26.0-py3-none-any.whl", hash = "sha256:b36f1fef9334a5588b4166f8bcd26a14e521f2b55e6b9de3aaa80d3ff7a37529", size = 74366, upload-time = "2026-01-21T20:50:37.788Z" },
+]
+
+[[package]]
+name = "pillow"
+version = "13.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/a4/9cc30690a394a8305e8be4c9036aa16d0dfddadd09079860b582f562496d/pillow-13.0.0.tar.gz", hash = "sha256:cdcd1ba258178f7356d74170c9a81ba4eab6a5d55748bc402a5a2a6fe6be3510", size = 47058631, upload-time = "2026-10-16T22:18:09.718Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7a/b8/58d79332229482eb0d27c82973850808c19d37e5bdc14443d3417bd373f5/pillow-13.0.0-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:67c8d44ad89fa7eb88de5d6ef6199b1e03dd24974f85a67639fc8badb801fe79", size = 5568643, upload-time = "2026-10-16T22:15:44.474Z" },
+    { url = "https://files.pythonhosted.org/packages/39/4b/f2ed53d83aa44ac19599ac0a54897f867fafb95f406980d1e24083f8cbe3/pillow-13.0.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:fc481f742ccda20e9ed760b8f978dff50f2a4e9bc253ac167fb0a05b0783ef52", size = 4852329, upload-time = "2026-10-16T22:15:46.284Z" },
+    { url = "https://files.pythonhosted.org/packages/3b/bb/9e30e8ed18c20800ee327a12107d5249ad8dc444867b3adfcc21654e3c71/pillow-13.0.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d", size = 6519309, upload-time = "2026-10-16T22:15:48.14Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/99/fdf65cc539e266ab93546c261bdf98411fe165c6e4e13f9dbf597097192b/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca", size = 7144542, upload-time = "2026-10-16T22:15:50.093Z" },
+    { url = "https://files.pythonhosted.org/packages/26/9b/f38b7c4d8f599537e2d1a6d546cec9beef7536ff8f5c49a3f9c78179d8ac/pillow-13.0.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:4bd024d567eca931b668978d672dba914d4b8e2628e2c3073a2ad178de8a2620", size = 6618042, upload-time = "2026-10-16T22:15:52.054Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/7c/45ee28531f89ee4582967d8a17f7a26d71ca64cd902b93c269590cd60a00/pillow-13.0.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:23edf4ec4b6f4f240e8df6e4985e9ee2ced86474632433e55fb1e2548744bf40", size = 7228137, upload-time = "2026-10-16T22:15:54.009Z" },
+    { url = "https://files.pythonhosted.org/packages/01/bc/9c2a969cb1b70201d04fa17fd5aedf02a732870b8da86bceaaa30b0ca385/pillow-13.0.0-cp312-cp312-win32.whl", hash = "sha256:02464da86f561f410e13b061ec37c3068a9cb557a095494157742d07b3c24a27", size = 6515423, upload-time = "2026-10-16T22:15:56.25Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/cd/73a79ecdc822076002eb24b5e1e4a530b0bb5310fcb6d239abbec877110b/pillow-13.0.0-cp312-cp312-win_amd64.whl", hash = "sha256:ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b", size = 7272166, upload-time = "2026-10-16T22:15:58.597Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/a3/be5a1236efd085b3984e4305da8f179ae9dab80c991d2ad78f2bd5c4c843/pillow-13.0.0-cp312-cp312-win_arm64.whl", hash = "sha256:c3bc8ee0271387e0b1e3ad0ff893645990a656e79bf9c42f4f734a3642b11d51", size = 2698943, upload-time = "2026-10-16T22:16:00.637Z" },
+    { url = "https://files.pythonhosted.org/packages/82/e2/9132d38df320e8099e2642d9fa538f18a7dfebf68a875a31725dc2a115aa/pillow-13.0.0-cp313-cp313-ios_13_0_arm64_iphoneos.whl", hash = "sha256:e98b4f91f99b24b1da72e10621ba181f7281922384a7403094debb4199de6c00", size = 4190620, upload-time = "2026-10-16T22:16:02.527Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/be/436dac0996876f65ef1916ffb711c5ef4af2ebc57414b6f16642e07f6b47/pillow-13.0.0-cp313-cp313-ios_13_0_arm64_iphonesimulator.whl", hash = "sha256:34fb3db1149c879343861831728c243c432d4a5afc8f1878ca7612ef8de2a033", size = 4290286, upload-time = "2026-10-16T22:16:04.861Z" },
+    { url = "https://files.pythonhosted.org/packages/60/16/7c1007162e4169ea0d5bec47e2e0b2174f56c50cf5b8c02a1dc23e41037e/pillow-13.0.0-cp313-cp313-ios_13_0_x86_64_iphonesimulator.whl", hash = "sha256:2d50500a4a3bc6469adcdb319cf05d688b08ca3bf0f22a05339f3b25b433a599", size = 3723169, upload-time = "2026-10-16T22:16:06.956Z" },
+    { url = "https://files.pythonhosted.org/packages/08/bc/578ab2eaa04705a8978bd9be0fe15c3d43a8fc95097c4f7e39540e79e4fa/pillow-13.0.0-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:ef5fe6b7db3f501c56000ba8fe7c7e1a35ca1d45824fbeb95a67daa85cff4dbe", size = 5568469, upload-time = "2026-10-16T22:16:08.664Z" },
+    { url = "https://files.pythonhosted.org/packages/98/c8/ccede3dcc4f274b80fb49199eed1ef34ba05566c8b71976b9d1f111da2e3/pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:f11a3c1358bb3c68012a7b1f41b223c3db9f7bfde90b481df028cfe1c3363313", size = 4852187, upload-time = "2026-10-16T22:16:10.693Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/3c/cd0770e96d20bfd990db024bcbd43897ff3e88da1f4782cf90ea231b1d4f/pillow-13.0.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:19b66ca0a4d25cc0200b381ce824c7ea090db61427315e73cfb05dbf1b35c369", size = 6515908, upload-time = "2026-10-16T22:16:12.896Z" },
+    { url = "https://files.pythonhosted.org/packages/ef/fe/f5cdaa2d1c4086e757430f368c271a58ee29cfe7378e7ae7b9d964015c25/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582", size = 7142544, upload-time = "2026-10-16T22:16:14.844Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/b5/a54f6d44adbcd23737c8c12953f42be107e4cca64e247c0ca3a5b563061c/pillow-13.0.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:a2a14cd73d5e6c927f644b0110ee81f59c4ef506259ec9183904747f2caacc81", size = 6613097, upload-time = "2026-10-16T22:16:16.893Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/b4/9e6c1207c21b2e91db0d15c16d30f3701ce5add1bd4da0e787761e66cb6e/pillow-13.0.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:08b826a9bf1265c76de04a42061d61ea6b109418b7826f28ff1ecdfaa26c5502", size = 7224846, upload-time = "2026-10-16T22:16:19.195Z" },
+    { url = "https://files.pythonhosted.org/packages/78/9f/d3c3cb0518f3dd1eee0ef501535f53d15597a53c5c4118d178086143397a/pillow-13.0.0-cp313-cp313-win32.whl", hash = "sha256:12b0fa15879fe5a9d9eebe66e4e2d74128a773b1a4448010c9c714f45e04b9d8", size = 6516013, upload-time = "2026-10-16T22:16:21.389Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/ed/1b16fb66a37e1b9e41370b93b2c614c7da761a5b2a41dc333f7af4639962/pillow-13.0.0-cp313-cp313-win_amd64.whl", hash = "sha256:9dda0788a9932776a75d8bcc020076edc308ce2508b51f6739a45e3158b3fc42", size = 7284777, upload-time = "2026-10-16T22:16:23.393Z" },
+    { url = "https://files.pythonhosted.org/packages/87/7d/8d02eba9f7ecc87f8e90f731e032cc4773802f2a843763afd0c66a535ff4/pillow-13.0.0-cp313-cp313-win_arm64.whl", hash = "sha256:40a266371ece581e5de13b6635ef78d7487824af80561b6ca27694a88c19bc0f", size = 2698826, upload-time = "2026-10-16T22:16:25.382Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/45/fbad9c7f5e2f1745c373a434d46072bc84eddfefaa28b852425ac957fda6/pillow-13.0.0-cp314-cp314-ios_13_0_arm64_iphoneos.whl", hash = "sha256:44629d4498c9cb6b2051806155f22141df0d8a929c56134b166655232dfb2f8c", size = 4190721, upload-time = "2026-10-16T22:16:27.524Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/bf/2074902a259a90692c5dbf132885d21671644cbbd3f690047516243a55db/pillow-13.0.0-cp314-cp314-ios_13_0_arm64_iphonesimulator.whl", hash = "sha256:bf97ba1b5542050e9b0c74e632323b6d8136cc99d64e193abebee22fe6013c76", size = 4290236, upload-time = "2026-10-16T22:16:29.562Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/a5/3d1bb93b8ea38d15d21356c1b8e9f50971ac592aaa248f7fb71739094c0e/pillow-13.0.0-cp314-cp314-ios_13_0_x86_64_iphonesimulator.whl", hash = "sha256:aa694c49787040943570d61c9b8fc01271bd2a2cfdd55f0d896f8aecdce1a981", size = 3723093, upload-time = "2026-10-16T22:16:31.249Z" },
+    { url = "https://files.pythonhosted.org/packages/84/a1/be060135d85187b25fa8b2573786c0e45c62ae27527fff5257675eb97f4a/pillow-13.0.0-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:49c12af515073e9bf511e4ef736743bf70d531a643668722279314b937742ba4", size = 5572253, upload-time = "2026-10-16T22:16:33.103Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/f4/0bf6f1ac9ba7ee2ffe9914aeb410a1035a0c1a3c42f122388d7fc950bc4b/pillow-13.0.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:d9b0a2bee3f3e03e9f29057aedb807dbf1e1d96ee1b9d0f422d9db6c8583271d", size = 4852269, upload-time = "2026-10-16T22:16:35.102Z" },
+    { url = "https://files.pythonhosted.org/packages/83/16/b603274617b3e6728da3a0133d4fba1ea8d7fbe0c4ea5fef9cbffa398b8b/pillow-13.0.0-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5933fcea5a5ba64c686f55c886a115cbfd92f2900460784a1e79909fdbafd7b6", size = 6516058, upload-time = "2026-10-16T22:16:37.228Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/f2/1371707ce438ba9a43f9d24089828494ec6f9396e28cd7903aa704dd6306/pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d", size = 7142574, upload-time = "2026-10-16T22:16:39.172Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/a9/62cf68587f910bc87c5951bcb6e9430c7643a65076adf5f18b4bf350e2bd/pillow-13.0.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:7f6299e494e46253d40c34653cac369412f44ca53b5f85d848d3f95b1ed0546c", size = 6614295, upload-time = "2026-10-16T22:16:41.117Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/c9/9e9b48178649730299be0bafbf5f810a5b6977538f5a92d47e4ba5f5d608/pillow-13.0.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:f9bd7d260d986f3553518c5d723544346fa48031f8aef3265d786aeb59845bc0", size = 7224841, upload-time = "2026-10-16T22:16:43.118Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/48/c44e91384b1b6c072a714a63d00608acc16a6a968735e478e4be4384e5ac/pillow-13.0.0-cp314-cp314-win32.whl", hash = "sha256:2e31c4e68cffd7b1f116127626813b82fcba19edf6b940a7b0c266d6484d0055", size = 6508694, upload-time = "2026-10-16T22:16:45.883Z" },
+    { url = "https://files.pythonhosted.org/packages/50/e2/7ad17747517e4c813dca78257d6bb593466f8231baf1384bc98d92745edb/pillow-13.0.0-cp314-cp314-win_amd64.whl", hash = "sha256:f7cbb7a64e7ec664775195e4f81923bc8a93d9451b963f844e59118f63147a7a", size = 7281830, upload-time = "2026-10-16T22:16:47.725Z" },
+    { url = "https://files.pythonhosted.org/packages/41/9f/e5b51f2ce8ef4563215334035403ce61a244f93a2e65c24a940131618f87/pillow-13.0.0-cp314-cp314-win_arm64.whl", hash = "sha256:a6aaa7871aebca081eb5c45f83e845bbd9712ae99fa9286dbfdcee835e63f4b4", size = 2695468, upload-time = "2026-10-16T22:16:49.515Z" },
+    { url = "https://files.pythonhosted.org/packages/97/73/a53502f731f6c84805a4ce87a8881e86d07a65aee64728b900d112dc703e/pillow-13.0.0-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:7b999816b5850a35ada08443e6e03945f1f6488144a83afe2d37b240a552aafa", size = 5578196, upload-time = "2026-10-16T22:16:51.291Z" },
+    { url = "https://files.pythonhosted.org/packages/21/50/7e949959a56b5559c78ef172b70fc6025706acb289f3f648a15329e4fa6f/pillow-13.0.0-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:67871a13cf47275201553b536c025da777f997fa562a19eb798af4ad4b97c18f", size = 4857276, upload-time = "2026-10-16T22:16:53.399Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/52/43ded0ac08e77e39d17bd6d894162572201b5e8fdc4a022b14c55a1960a4/pillow-13.0.0-cp314-cp314t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:e8ca8f69b7c77fa96dad99f8638c1fc4f1c0bed4acaa1baf7a3c31bdb80a0ab1", size = 6607008, upload-time = "2026-10-16T22:16:55.525Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/2e/4a57ed216d5bf877387cba4d44c02aa87abe51ad2e06404aa6b597c4da39/pillow-13.0.0-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:6bce6a29c3898191f4c9998e4d4e8f69790caeabde46e54da4bc235ce5bde683", size = 7224281, upload-time = "2026-10-16T22:16:57.738Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/3d/2929b248e135752d63aaeabf53f6de797e905b7b6263f9c1e2adade20aba/pillow-13.0.0-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:816752a5ef76a80484c8c441c85593b7ea9304f6231fc5776ad1fbff7e773058", size = 6695600, upload-time = "2026-10-16T22:16:59.842Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/33/fb0da992cf084ed1ee6ee05e96b6191e35c351eb707ca2df874feb24ce47/pillow-13.0.0-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:5bdb38ba220b61b4ec31dd1046dea6b016d3c6850a23f43ed8b58332b2fc668e", size = 7300589, upload-time = "2026-10-16T22:17:01.686Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/af/c30dd9ef6a3dce84ecb1b2393cac629047a32e66279056c6cb46c3ffd65c/pillow-13.0.0-cp314-cp314t-win32.whl", hash = "sha256:06903aac074d00c988e77a1fc435286dc498506d4ca8d6f69df9babddf4ecc15", size = 6517204, upload-time = "2026-10-16T22:17:03.722Z" },
+    { url = "https://files.pythonhosted.org/packages/85/d5/ef3a8ae7609c8ab26570abf18194882534b480d245a9148b895a2262c004/pillow-13.0.0-cp314-cp314t-win_amd64.whl", hash = "sha256:9a635068d9793c7f0d929f39f18b58f1bd86c236e8e7b64167b86af9232ebca0", size = 7286695, upload-time = "2026-10-16T22:17:05.543Z" },
+    { url = "https://files.pythonhosted.org/packages/84/3c/0861db0c69a03689ebe3e7599d35668a414deb5aaafd8255215e4e62e3d3/pillow-13.0.0-cp314-cp314t-win_arm64.whl", hash = "sha256:0d1a9cf7bc6917538b20f8d06b9ab2147e542f68849e96fc58eb66bdf6acc692", size = 2698098, upload-time = "2026-10-16T22:17:07.674Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/eb/e86a41962a3a31ad495a3d6a912d9002b01bba4a6fa71c28703abdca7f69/pillow-13.0.0-cp315-cp315-ios_13_0_arm64_iphoneos.whl", hash = "sha256:7d5e097eabd5d4915c27ac9f6e9325bb1e01a7c94d7348b5c4451d3fc30e8521", size = 4191213, upload-time = "2026-10-16T22:17:09.449Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/04/7e7445e706afec84ef06dc25b2c77f9cecff242c23730c62928ad1089d4a/pillow-13.0.0-cp315-cp315-ios_13_0_arm64_iphonesimulator.whl", hash = "sha256:51ebb529fc5e8abdd55302f6c3f8943037348ec2384329a3e55677f69ae2fdfc", size = 4290650, upload-time = "2026-10-16T22:17:11.196Z" },
+    { url = "https://files.pythonhosted.org/packages/46/85/d534089068ac40c0f61f650389a296c812eab745a8a733f81feec39ae955/pillow-13.0.0-cp315-cp315-ios_13_0_x86_64_iphonesimulator.whl", hash = "sha256:c87a04e7f152ee4db5dbe15f0bfa3fe628a1aeedbe66b81c43b87f52c813f9ac", size = 3723078, upload-time = "2026-10-16T22:17:12.772Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/2b/00b5c3b401df538b5dbe311d3899730fae5ba1e21cb8b80a128887ac6747/pillow-13.0.0-cp315-cp315-macosx_10_15_x86_64.whl", hash = "sha256:20722cd5375533ad754053363a80b8fb30c79d37930a6f7228030e237ce3bd5d", size = 5572292, upload-time = "2026-10-16T22:17:14.539Z" },
+    { url = "https://files.pythonhosted.org/packages/72/f5/a6b0610f946e9b54ae888ba7ad29d6e2f8d9b11f69e212d70416b7186c09/pillow-13.0.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:04a63720f79e22fd54d897c233a68314c50ca0603360f54ce2bd5db8f0f43782", size = 4852222, upload-time = "2026-10-16T22:17:16.521Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/d0/c0ff25bb0427ec70f32aac995453321fc3c4494a46c7292ff02d9d260b04/pillow-13.0.0-cp315-cp315-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4f8db54177035a2b5f717f94475b74907e12a96dc74f6d487f3966b0a4694071", size = 6527349, upload-time = "2026-10-16T22:17:18.534Z" },
+    { url = "https://files.pythonhosted.org/packages/85/11/e46fa0bcc0fc117f1eacc206b3d51f04d583fab328b4b740672d0438d83f/pillow-13.0.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:8f36aa77f74b14a2103622b196402c71330e4e7cf4122ee45c854e9a01e0eecf", size = 7152873, upload-time = "2026-10-16T22:17:20.415Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/53/2bdeca705f3a58679fa9201233193c86a30238340ca29b3a152c3fcc719b/pillow-13.0.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:149a1c323ba366f90b48e6f1a6db6582eb50512df374588de56fc909abc0f0f3", size = 6626871, upload-time = "2026-10-16T22:17:22.361Z" },
+    { url = "https://files.pythonhosted.org/packages/14/de/3829030f209722ade3753bb456b805a0e7f885cf885b483407365c82e9ca/pillow-13.0.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:e892354a424b1e82a78ba16785822bdd40de06f19446a3d4a28047df1a4f8932", size = 7236439, upload-time = "2026-10-16T22:17:24.352Z" },
+    { url = "https://files.pythonhosted.org/packages/44/b1/67fc37388382bc036a74f04da5bb6fcbf90ec3ac1f45893e06176c373fd3/pillow-13.0.0-cp315-cp315-win32.whl", hash = "sha256:8e459b613cf31f8980f584387b4fe47bf08e076e288d61aa8eba1f7fd4ddbb81", size = 6508688, upload-time = "2026-10-16T22:17:26.314Z" },
+    { url = "https://files.pythonhosted.org/packages/44/05/fdb6a79aee10861165526b41b7b440e36ee1ff58613b2fbefe3acbf06d4f/pillow-13.0.0-cp315-cp315-win_amd64.whl", hash = "sha256:d4737f50d23ddd11d6685faacbb9252887dde0bc7997127757247983d74399d6", size = 7281107, upload-time = "2026-10-16T22:17:28.198Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/9c/6c6f7dc2a566467baf121394e83de25ac287cffe34cc030726beb4be0224/pillow-13.0.0-cp315-cp315-win_arm64.whl", hash = "sha256:2310e2adfc13c6d457d7d0f2ffdd5c56a74a317650cf765887df8d515a647ac0", size = 2695513, upload-time = "2026-10-16T22:17:30.013Z" },
+    { url = "https://files.pythonhosted.org/packages/23/16/e9120defdb8bff693b582d035312acc6f530cdc2bc5238a87f410efccd82/pillow-13.0.0-cp315-cp315t-macosx_10_15_x86_64.whl", hash = "sha256:21c32061a5512dc13f87cc7303e120e4d77c2f70df89a35af0e3ce246e5ac57f", size = 5578129, upload-time = "2026-10-16T22:17:31.642Z" },
+    { url = "https://files.pythonhosted.org/packages/47/22/76faf2bb2448f48a84cf894c1e2bb1090d7d2b1aa521ece131cb2f05d631/pillow-13.0.0-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:1c774b9c0ba0d0b356f71530677b39028878a2cae5a93e0a13779cfd17120f88", size = 4857428, upload-time = "2026-10-16T22:17:33.43Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/64/0861ea4e03c50b14af9ed9dd8b9f388ab42f445c623a9fcbab19aef7aa55/pillow-13.0.0-cp315-cp315t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:20822140c9a2ba9c5e42df342b0a892ab2e102fc0e3db967a133bb9ce3f898bb", size = 6612582, upload-time = "2026-10-16T22:17:35.415Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/20/cd1e9b3f60a9f3d5ebe46da36955c26004092a501f7f2c42f9fcc26611bc/pillow-13.0.0-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ffea6b2986a797c84b6d1d27d4f43e0b83c73fc16281a930891cd237cf0d08fe", size = 7230176, upload-time = "2026-10-16T22:17:37.362Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/ef/ffb0a2fc85690714fb7ac662956949645d57f15bf4426f520da361e7b6e3/pillow-13.0.0-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:05cd2cd39055d0b9650060e4513ef4a9a0aea870083950bd046a0d6490f93a22", size = 6703640, upload-time = "2026-10-16T22:17:39.313Z" },
+    { url = "https://files.pythonhosted.org/packages/e0/c2/6402ee3ccb3363aeed8fdb3f9fe56703ac5377a539f0b81b53999d7e121f/pillow-13.0.0-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:c6fd031333dedcad7ce3e03d244093f43504f209e86925ebdb2b868fa4037630", size = 7309231, upload-time = "2026-10-16T22:17:41.021Z" },
+    { url = "https://files.pythonhosted.org/packages/fc/96/d6b82e8b8c06ad143b66b12e0b31051e4bf489b4fabca1f390a14fe1ebde/pillow-13.0.0-cp315-cp315t-win32.whl", hash = "sha256:c50c80e3591e5cf9a8dfa6007d4f10732f02e32263850999286e56ccd650cfb2", size = 6517200, upload-time = "2026-10-16T22:17:42.886Z" },
+    { url = "https://files.pythonhosted.org/packages/60/d4/0062e6005e9b270b165015aafd343364ac378ec5a685431ea42baad33357/pillow-13.0.0-cp315-cp315t-win_amd64.whl", hash = "sha256:adb3c2124c68e480f4632d06cb7caa3b48a51678475f483b4edb1c6dee29ea43", size = 7287488, upload-time = "2026-10-16T22:17:45.56Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/81/b8eb349746be7bce47dd95337c6634e84910af91b59aaa9159c034c614fa/pillow-13.0.0-cp315-cp315t-win_arm64.whl", hash = "sha256:4a25756244bdcce3b50580baadf320fa48297f0eeb8e114ba64139a40d4d0fc8", size = 2698073, upload-time = "2026-10-16T22:17:47.556Z" },
+    { url = "https://files.pythonhosted.org/packages/60/da/f6d644e631c5b370c5d0b899f3ccadd2780aab070b29a110527cf4e1fd2c/pillow-13.0.0-pp312-pypy312_pp80-macosx_10_15_x86_64.whl", hash = "sha256:8619685cad8efc4c38c66d3b36aad854523297c43d748b3b6f0cc03c90ba3463", size = 5523188, upload-time = "2026-10-16T22:17:59.334Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/b0/2594f202d743a35d4fe80682bfd96f277e5ca7aecb27cf64ef5bfc1d000b/pillow-13.0.0-pp312-pypy312_pp80-macosx_11_0_arm64.whl", hash = "sha256:7e91e97a929232cdb828889ee6ad0e48d7f40f4ec38818f4e4a8968b2b1af22e", size = 4806808, upload-time = "2026-10-16T22:18:01.188Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/ed/d504165ef79af6fafe25c76726cf30f544cc236002f7ed054f1d51adc4ff/pillow-13.0.0-pp312-pypy312_pp80-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:93ff9c9c3663ce23aaa5d0b6b6abac55359e2a0c06c7e30f3771829af816be63", size = 5464358, upload-time = "2026-10-16T22:18:02.779Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/fe/a10aba5503ca13e9e009b8bd0a1a4ce5584bdce246245fd6f3a83701369c/pillow-13.0.0-pp312-pypy312_pp80-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e65dd6e75de67b2362a4fa3e16aa627595f65054dc4ec73d64680c84d592fa61", size = 6043514, upload-time = "2026-10-16T22:18:04.538Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/37/66b12dc476041fe523bca29c9d58fbf1ea92a4eaf73acfb9e993948f1191/pillow-13.0.0-pp312-pypy312_pp80-win_amd64.whl", hash = "sha256:567f20f1c75897d7663830da6ea8af719e03d712b1d9ee7f813319f9ece42e5a", size = 7366030, upload-time = "2026-10-16T22:18:06.638Z" },
 ]
 
 [[package]]
@@ -499,15 +603,16 @@ wheels = [
 
 [[package]]
 name = "py-tgcalls"
-version = "2.1.1"
+version = "4.0.0rc2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "deprecation" },
     { name = "ntgcalls" },
+    { name = "packaging" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a3/81/e83b5372442d3689e9af3dee969bd900ac575029ed2fa89a8a2db7596d4d/py_tgcalls-2.1.1-py3-none-any.whl", hash = "sha256:243c39e23ef956b67f96f2f6ea460244482e40986b3cd4a3412b91c194d9fc03", size = 73726, upload-time = "2025-03-29T20:36:59Z" },
+    { url = "https://files.pythonhosted.org/packages/af/3f/9d2794366324a899e5e3674eaebc3c61f5f7203a015cf87e830b1aeadecd/py_tgcalls-4.0.0rc2-py3-none-any.whl", hash = "sha256:e3cbe235642393cc64ed99749701760e44dc809531977679f2937a96a5ca7d8b", size = 102640, upload-time = "2026-12-30T05:07:44.467Z" },
 ]
 
 [[package]]
@@ -547,35 +652,16 @@ wheels = [
 ]
 
 [[package]]
-name = "shinobigram"
-version = "0.2.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "numpy" },
-    { name = "py-tgcalls" },
-    { name = "python-dotenv" },
-    { name = "telethon" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "numpy", specifier = ">=2.4.4" },
-    { name = "py-tgcalls", specifier = "==2.1.1" },
-    { name = "python-dotenv", specifier = ">=1.2.2" },
-    { name = "telethon", specifier = ">=1.42.0" },
-]
-
-[[package]]
 name = "telethon"
-version = "1.42.0"
+version = "1.46.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pyaes" },
     { name = "rsa" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8c/10/8c8c9476bfce767a856d8aaf9eae8ea1869df4e970da16f1c5b638fd1b0c/telethon-1.42.0.tar.gz", hash = "sha256:032e95511261d5ead719f75494c6c85ece2ce71816b54f3c65d6ccc371d6994d", size = 672734, upload-time = "2025-11-05T19:15:19.849Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e4/e9/b0a7b4af3ad1302845cce64e62cfd9040d6ae2d8b49c391a51dddc347eea/telethon-1.46.0.tar.gz", hash = "sha256:8357f5719376a9c1ddf0999136a44594a5b21b453647f1e146c169483b6a67df", size = 766624, upload-time = "2026-11-17T19:46:48.924Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e4/e4/8ce0ff55251381966a7c3f88bd5b34abda79b225a8e7fb51ddef3b849c94/telethon-1.42.0-py3-none-any.whl", hash = "sha256:cf361c94586bcacd6d0fc8959a2bce509d1bb37007fe6476a80c4fb4a2decc29", size = 748466, upload-time = "2025-11-05T19:15:18.241Z" },
+    { url = "https://files.pythonhosted.org/packages/82/33/30d84b58c52231ae6b3e6b918cee4a8a040338eef814e4e57217e849f18a/telethon-1.46.0-py3-none-any.whl", hash = "sha256:c56e55e4a1f95fde556fe13459a542fc758e8ba501c0bf76f2fc5d8409fa81cb", size = 836173, upload-time = "2026-11-17T19:46:46.848Z" },
 ]
 
 [[package]]
@@ -585,6 +671,29 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/72/94/1a15dd82efb362ac84269196e94cf00f187f7ed21c242792a923cdb1c61f/typing_extensions-4.15.0.tar.gz", hash = "sha256:0cea48d173cc12fa28ecabc3b837ea3cf6f38c6d1136f85cbaaf598984861466", size = 109391, upload-time = "2025-08-25T13:49:26.313Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/18/67/36e9267722cc04a6b9f15c7f3441c2363321a3ea07da7ae0c0707beb2a9c/typing_extensions-4.15.0-py3-none-any.whl", hash = "sha256:f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548", size = 44614, upload-time = "2025-08-25T13:49:24.86Z" },
+]
+
+[[package]]
+name = "xotik"
+version = "0.2.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "ntgcalls" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "py-tgcalls" },
+    { name = "python-dotenv" },
+    { name = "telethon" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ntgcalls", specifier = "==4.0.0rc6" },
+    { name = "numpy", specifier = ">=2.4.4" },
+    { name = "pillow", specifier = ">=11.0.0" },
+    { name = "py-tgcalls", specifier = "==4.0.0rc2" },
+    { name = "python-dotenv", specifier = ">=1.2.2" },
+    { name = "telethon", specifier = ">=1.43.0" },
 ]
 
 [[package]]
