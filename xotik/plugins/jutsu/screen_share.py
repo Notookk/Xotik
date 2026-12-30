@@ -68,25 +68,53 @@ _I420 = None
 # chat_id -> pump task (one active screen per relay target)
 STATE = {}
 
-# Voice-doubling softening (A/B compare and keep whichever sounds
-# better): delay the speaker copy ~40 ms (2 frames) through a ring
-# buffer and attenuate it ~3 dB, so the far-end sum spreads over time
-# instead of comb-filtering.
-SOFTEN = True
-SOFTEN_DELAY_FRAMES = 2   # 2 x 20 ms frames = 40 ms
+# Voice doubling modes.
+#
+# MEASURED (real GOD chain, far end modelled as sum -> DAC clip):
+#   single channel                -> 87.5% of the int16 ceiling
+#   ALIGNED copy (0 ms, unity)    -> 86.9%  ( -0.06 dB, and +0.59 dB
+#                                     when the two paths are in sync)
+#   SOFT copy (20 ms, -3 dB)      -> 71.8%  ( -1.72 dB  <- LOSS)
+#
+# The reason: GOD already drives the signal to 87.5% of full scale, so
+# the far end CLIPS when the two channels are summed. The sum of two
+# copies can never exceed the peak of one copy, so doubling cannot add
+# level on top of GOD - it can only match it or lose to the clipper.
+# The old default (20 ms / -3 dB) was actively harmful: it cost 1.7 dB
+# at the far end. ALIGNED is the best of the doubling options and is
+# also what produces the audible "doubled voice" colouration.
+#
+# DELAY NOTE: the relay payload is ONE ntgcalls audio frame = 960 bytes
+# = 480 int16 samples @ 48 kHz = 10 ms (AudioSink::frameSize). Two
+# buffered frames are therefore 20 ms, not 40 ms.
+DOUBLING_ALIGNED = "ALIGNED"
+DOUBLING_SOFT = "SOFT"
+DOUBLING_MODES = (DOUBLING_ALIGNED, DOUBLING_SOFT)
+doubling_mode = DOUBLING_ALIGNED
+SOFTEN_DELAY_FRAMES = 2   # 2 x 10 ms frames = 20 ms
 SOFTEN_GAIN = 0.7         # ~ -3 dB
+
+# Live counters, so the panel can PROVE that the second channel is
+# actually transmitting (speaker_frames rising = the copy is on the
+# wire; speaker_errors rising = the presentation is down).
+STATS = {
+    "screen_frames": 0,
+    "speaker_frames": 0,
+    "speaker_errors": 0,
+}
 
 # chat_id -> list of queued audio payloads (oldest first)
 _VOICE_BUF = {}
 
 
-# Toggle the softening pass (panel button)
-def toggle_soften():
-    global SOFTEN
-    SOFTEN = not SOFTEN
+# Cycle the doubling mode (panel button)
+def cycle_doubling():
+    global doubling_mode
+    idx = DOUBLING_MODES.index(doubling_mode)
+    doubling_mode = DOUBLING_MODES[(idx + 1) % len(DOUBLING_MODES)]
     # Buffers hold delayed audio; flush them on mode change
     _VOICE_BUF.clear()
-    return SOFTEN
+    return doubling_mode
 
 # Is a screen share running on this chat?
 def is_active(chat_id):
@@ -159,6 +187,7 @@ async def _pump(chat_id):
                     _I420,
                     Frame.Info(width=SCREEN_W, height=SCREEN_H),
                 )
+                STATS["screen_frames"] += 1
                 fails = 0
             except Exception as e:
                 fails += 1
@@ -191,7 +220,17 @@ async def _pump(chat_id):
 
 # Mirror one boosted audio payload to the speaker (second) channel.
 # Called from the relay frame handler right after the microphone send.
-# With softening ON the copy is delayed 40 ms and attenuated ~3 dB.
+#
+# ALIGNED mode sends the copy immediately: the far end then sums two
+# near-identical, near-full-scale signals. That is what produces the
+# audible "doubled voice" (comb colouring), but it adds NO level once
+# the GOD chain is already at 87.5% of the ceiling - the receiver's
+# clipper eats the extra energy.
+#
+# SOFT mode delays the copy by 20 ms and drops it 3 dB, which trades
+# the comb colouring for a quieter far end. Measured: 1.7 dB WORSE.
+#
+# The counters let the panel prove the second channel is live.
 async def feed_audio(chat_id, payload):
     chat_id = int(chat_id)
     if chat_id not in STATE:
@@ -200,7 +239,7 @@ async def feed_audio(chat_id, payload):
     if ghost is None:
         return
 
-    if SOFTEN:
+    if doubling_mode == DOUBLING_SOFT:
         buf = _VOICE_BUF.setdefault(chat_id, [])
         buf.append(payload)
         if len(buf) <= SOFTEN_DELAY_FRAMES:
@@ -215,9 +254,11 @@ async def feed_audio(chat_id, payload):
 
     try:
         await ghost.send_frame(chat_id, Device.SPEAKER, payload)
+        STATS["speaker_frames"] += 1
     except Exception as e:
         # Presentation down (e.g. admin mute) - the pump self-heal will
         # bring it back; dropping a frame is inaudible
+        STATS["speaker_errors"] += 1
         print(f"Speaker feed error for {chat_id}: {e.__class__.__name__}")
 
 

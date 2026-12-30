@@ -63,8 +63,8 @@ def panel_keyboard():
     ])
     rows.append([
         Button.inline(
-            f"Softening: {'ON' if screen_share.SOFTEN else 'OFF'}",
-            b'fx:soften',
+            f"2x Mode: {screen_share.doubling_mode}",
+            b'fx:doubling',
         ),
     ])
     rows.append(
@@ -80,6 +80,7 @@ def panel_text():
         "ON" if target is not None and screen_share.is_active(target)
         else "OFF"
     )
+    st = screen_share.STATS
     return (
         "🎚 Relay FX Panel\n\n"
         f"Loudness preset: {sm.loudness_mode}\n"
@@ -88,8 +89,10 @@ def panel_text():
         f"Echo: {sm.echo_gain:.2f}  (0 = off, max 0.9)\n"
         f"Boost: {'ON' if relay_state['boost'] else 'OFF'}\n\n"
         f"Screen Share: {screen}\n"
-        f"2x Voice Softening: "
-        f"{'ON (40ms/-3dB)' if screen_share.SOFTEN else 'OFF (raw)'}\n"
+        f"2x Voice Mode: {screen_share.doubling_mode}\n"
+        f"  screen frames sent: {st['screen_frames']}\n"
+        f"  2nd-channel frames: {st['speaker_frames']}\n"
+        f"  2nd-channel errors: {st['speaker_errors']}\n"
         "Use − / + to fine-tune. Changes apply to the next audio frames."
     )
 
@@ -165,12 +168,10 @@ async def fx_panel(event):
             else "Screen share was not running",
         )
 
-    # A/B the doubling softening (40 ms delay / -3 dB on the copy)
-    elif data == 'fx:soften':
-        on = screen_share.toggle_soften()
-        await event.answer(
-            f"Softening {'ON: delayed 40ms, -3dB' if on else 'OFF: raw sum'}"
-        )
+    # Cycle the doubling mode (ALIGNED = raw sum, SOFT = 20ms/-3dB)
+    elif data == 'fx:doubling':
+        mode = screen_share.cycle_doubling()
+        await event.answer(f"2x mode: {mode}")
 
     # Stop the relay and leave all VCs
     elif data == 'fx:stop':
