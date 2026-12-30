@@ -93,6 +93,7 @@ def panel_text():
         f"  screen frames sent: {st['screen_frames']}\n"
         f"  2nd-channel frames: {st['speaker_frames']}\n"
         f"  2nd-channel errors: {st['speaker_errors']}\n"
+        f"  join recoveries: {st['recoveries']}\n"
         "Use − / + to fine-tune. Changes apply to the next audio frames."
     )
 
@@ -153,7 +154,13 @@ async def fx_panel(event):
                 else "Screen share already running",
             )
         except Exception as e:
-            await event.answer(f"Screen share failed: {e}", alert=True)
+            # Callback alerts are limited to 200 characters: a long
+            # exception string makes the answer itself fail with
+            # MessageTooLongError, which hides the real error.
+            await event.answer(
+                f"Screen failed: {type(e).__name__}: {str(e)[:110]}",
+                alert=True,
+            )
             return
 
     # Stop the screen share on the relay target

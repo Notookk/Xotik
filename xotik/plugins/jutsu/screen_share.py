@@ -51,6 +51,7 @@ from asyncio import create_task, sleep
 from pathlib import Path
 
 from ntgcalls import MediaSource
+from ntgcalls import StreamMode
 
 from numpy import frombuffer, int16 as np_int16, float32, clip
 
@@ -63,6 +64,13 @@ from pytgcalls.types.raw import (
     VideoStream,
 )
 from pytgcalls.types.stream import Frame
+
+from pytgcalls.methods.utilities.stream_params import StreamParams
+
+try:
+    from telethon.errors import ParticipantJoinMissingError
+except ImportError:  # pragma: no cover - very old telethon
+    ParticipantJoinMissingError = None
 
 # Project root (~/Xotik on the VPS)
 ROOT = Path(__file__).resolve().parents[3]
@@ -122,10 +130,244 @@ STATS = {
     "screen_frames": 0,
     "speaker_frames": 0,
     "speaker_errors": 0,
+    "recoveries": 0,
+}
+
+# Diagnostics of the last presentation-join failure and of what the
+# recovery did about it. Shown in the FX panel and printed to the log, so
+# a live test tells us WHICH hypothesis was actually true.
+DIAG = {
+    "last_error": "",
+    "recovery": "",
 }
 
 # chat_id -> list of queued audio payloads (oldest first)
 _VOICE_BUF = {}
+
+
+# --- Presentation join recovery -------------------------------------------
+#
+# Telegram answers phone.joinGroupCallPresentation with
+# PARTICIPANT_JOIN_MISSING ("Trying to enable a presentation, when the user
+# hasn't joined the Video Chat") when the request is made for a group call
+# the account is not a participant of, or with a group call id / access hash
+# the server no longer accepts.
+#
+# pytgcalls 4.x never refreshes the InputGroupCall it cached when the call
+# was joined, and its _join_presentation() only retries TelegramServerError
+# - a BadRequest is fatal there, so the whole screen share dies with it.
+# The recovery below is therefore done by hand:
+#
+#   1. read the CURRENT group call from the server and refresh the cached
+#      copy (kills the "stale call id / access hash" hypothesis);
+#   2. retry the presentation join with the refreshed call;
+#   3. if Telegram still answers JOIN_MISSING, re-join the call itself
+#      (pytgcalls _rejoin_call re-issues phone.joinGroupCall with a fresh
+#      media payload, which re-registers the account as a participant)
+#      and try the presentation again.
+#
+# Every step is recorded in DIAG so the VPS log shows what really happened.
+
+
+def _is_join_missing(error):
+    """Is this the server's PARTICIPANT_JOIN_MISSING answer?"""
+    if (
+        ParticipantJoinMissingError is not None
+        and isinstance(error, ParticipantJoinMissingError)
+    ):
+        return True
+    text = str(error)
+    return (
+        "PARTICIPANT_JOIN_MISSING" in text
+        or "hasn't joined the Video Chat" in text
+    )
+
+
+def _bind_client(ghost):
+    """The pytgcalls Telethon bridge behind a PyTgCalls instance."""
+    return ghost._app._bind_client
+
+
+def _cache_call(ghost, chat_id):
+    """The GroupCall object pytgcalls keeps for this chat (or None)."""
+    return _bind_client(ghost)._cache.get_call(chat_id)
+
+
+async def _reset_presentation(ghost, chat_id):
+    """Drop a half-initialised presentation so the next join can run.
+
+    pytgcalls marks the chat as presenting only AFTER a successful join,
+    but ntgcalls has already built the presentation connection at that
+    point. A second init_presentation() would fail with "Screen sharing
+    already initialized", so the stale connection is closed here.
+    """
+    try:
+        ghost._presentations.discard(chat_id)
+    except Exception:
+        pass
+    try:
+        await ghost._binding.stop_presentation(chat_id)
+    except Exception:
+        pass
+
+
+async def _recover_presentation(ghost, chat_id, error):
+    """Recover from PARTICIPANT_JOIN_MISSING and join the presentation.
+
+    Raises the original error when the presentation still cannot be joined.
+    """
+    DIAG["last_error"] = f"{type(error).__name__}: {error}"[:180]
+    DIAG["recovery"] = ""
+    steps = []
+
+    def note(text):
+        steps.append(text)
+        DIAG["recovery"] = " | ".join(steps)
+
+    note(f"join missing for {chat_id}")
+
+    # Snapshot of the local state, so the log shows what pytgcalls and
+    # Telegram thought about this call at the moment of the failure.
+    await _dump_state(ghost, chat_id)
+
+    # 1. Authoritative group call from the server; the cached copy can be
+    #    stale (wrong id or access hash) and that alone makes the server
+    #    answer JOIN_MISSING.
+    fresh = None
+    try:
+        fresh = await _bind_client(ghost).get_call(chat_id)
+    except Exception as e:
+        note(f"server call read failed: {type(e).__name__}")
+    if fresh is not None:
+        try:
+            cached = _cache_call(ghost, chat_id)
+            if cached is None:
+                _bind_client(ghost)._cache.set_call(chat_id, fresh)
+                note("cache was empty, seeded from server")
+            else:
+                old_id = getattr(cached.input, "id", None)
+                cached.input = fresh
+                note(
+                    "cache refreshed "
+                    f"{old_id} -> {getattr(fresh, 'id', None)}",
+                )
+        except Exception as e:
+            note(f"cache refresh failed: {type(e).__name__}")
+
+    # 2. Retry the presentation join with the refreshed call.
+    await _reset_presentation(ghost, chat_id)
+    try:
+        await ghost._join_presentation(chat_id, True)
+        note("presentation joined after cache refresh")
+        STATS["recoveries"] += 1
+        return True
+    except Exception as e:
+        note(f"retry after refresh failed: {type(e).__name__}")
+        if not _is_join_missing(e):
+            raise
+
+    # 3. The account is not a participant of the call the server sees:
+    #    re-join the call (a fresh media payload re-registers us) and
+    #    try the presentation again. pytgcalls' _rejoin_call swallows its
+    #    own errors (it leaves the call and clears the cache instead), so
+    #    the result is verified here.
+    await _reset_presentation(ghost, chat_id)
+    note("rejoining the call")
+    try:
+        await ghost._rejoin_call(chat_id)
+        alive = chat_id in await ghost._binding.calls()
+        note("call rejoined" if alive else "rejoin dropped the call")
+    except Exception as e:
+        note(f"rejoin raised: {type(e).__name__}")
+
+    if chat_id not in await ghost._binding.calls():
+        # The rejoin left the call behind: join it again from scratch.
+        # play() re-issues phone.joinGroupCall, which re-registers the
+        # account as a participant of the call. The join is done with
+        # the microphone only: play() joins the presentation itself
+        # whenever the stream carries a screen source.
+        note("re-joining the call from scratch")
+        try:
+            await ghost.play(chat_id, _mic_stream())
+            note("call restored")
+        except Exception as e:
+            note(f"restore failed: {type(e).__name__}: {e}"[:120])
+            raise error
+
+    # The rejoin closed the old presentation connection and rebuilt the
+    # media pipeline: re-arm the capture sources (microphone + speaker +
+    # screen) before joining the presentation again.
+    try:
+        await _arm_sources(ghost, chat_id)
+        note("capture sources re-armed")
+    except Exception as e:
+        note(f"re-arm failed: {type(e).__name__}")
+        if not _is_join_missing(e):
+            raise
+
+    await _reset_presentation(ghost, chat_id)
+    try:
+        await ghost._join_presentation(chat_id, True)
+    except Exception as e:
+        note(f"final join failed: {type(e).__name__}")
+        raise
+    note("presentation joined after rejoin")
+    STATS["recoveries"] += 1
+    return True
+
+
+# Log the local view of the call: which group call pytgcalls has cached,
+# which ssrc it thinks it joined with, and whether the account shows up
+# in the participant list. This is what tells us WHICH of the possible
+# causes (stale call id / not a participant / wrong ssrc) was the real
+# one, without guessing.
+async def _dump_state(ghost, chat_id):
+    try:
+        cached = _cache_call(ghost, chat_id)
+        input_call = getattr(cached, "input", None) if cached else None
+        parts = [
+            "call id",
+            str(getattr(input_call, "id", None)),
+            "join_ssrc",
+            str(getattr(cached, "join_ssrc", None)),
+            "discarded",
+            str(getattr(cached, "discarded", None)),
+            "in_call",
+            str(getattr(cached, "in_call", None)),
+            "version",
+            str(getattr(cached, "_version", None)),
+        ]
+        try:
+            parts += [
+                "presentations",
+                str(sorted(ghost._presentations)),
+                "binding calls",
+                str(sorted(await ghost._binding.calls())),
+            ]
+        except Exception:
+            pass
+        try:
+            participants = await ghost.get_participants(chat_id)
+            me = None
+            for p in participants or []:
+                if p.user_id == getattr(ghost, "_my_id", None):
+                    me = p
+            if me is None:
+                parts += ["self participant", "NOT FOUND"]
+            else:
+                parts += [
+                    "self source",
+                    str(me.source),
+                    "self screen_sharing",
+                    str(me.screen_sharing),
+                    "self muted",
+                    str(me.muted),
+                ]
+        except Exception as e:
+            parts += ["participants", f"failed: {type(e).__name__}"]
+        print(f"Screen share state {chat_id}: " + ", ".join(parts))
+    except Exception as e:
+        print(f"Screen share state dump failed for {chat_id}: {e}")
 
 
 # Cycle the doubling mode (panel button)
@@ -189,6 +431,55 @@ def _disarm_stream():
     )
 
 
+# Only the microphone, external. Used to JOIN a call without asking
+# pytgcalls for a presentation join (which happens as soon as the stream
+# carries a screen source).
+def _mic_stream():
+    return Stream(
+        microphone=AudioStream(MediaSource.EXTERNAL, "", AUDIO_PARAMS),
+    )
+
+
+# Arm the capture sources (microphone + speaker + screen) WITHOUT letting
+# pytgcalls' play() join the presentation. play() on an already joined
+# call calls _join_presentation() itself, which is where the
+# PARTICIPANT_JOIN_MISSING error surfaces; the sources must be armed
+# first, the presentation joined second, so the two steps stay separate
+# and the recovery can run between them.
+async def _arm_sources(ghost, chat_id):
+    # If the call is not connected at all, join it first. play() is the
+    # only way in. The join is done WITHOUT a screen source on purpose:
+    # pytgcalls' play() joins the presentation itself whenever a screen
+    # source is present, and that is exactly the request the server
+    # refuses with PARTICIPANT_JOIN_MISSING.
+    if chat_id not in await ghost._binding.calls():
+        await ghost.play(chat_id, _mic_stream())
+    await ghost._binding.set_stream_sources(
+        chat_id,
+        StreamMode.CAPTURE,
+        await StreamParams.get_stream_params(_arm_stream()),
+    )
+
+
+# Join the presentation, recovering from the server's
+# PARTICIPANT_JOIN_MISSING answer (see _recover_presentation).
+async def _join_presentation_safe(ghost, chat_id):
+    try:
+        await ghost._join_presentation(chat_id, True)
+    except Exception as e:
+        if not _is_join_missing(e):
+            raise
+        print(
+            f"Presentation join refused for {chat_id}: "
+            f"{type(e).__name__}: {e}"
+        )
+        await _recover_presentation(ghost, chat_id, e)
+        print(
+            f"Presentation recovered for {chat_id}: "
+            f"{DIAG['recovery']}"
+        )
+
+
 # Background loop: push the static frame SCREEN_FPS times per second.
 # Self-heal: if an admin mute tears the presentation down, sends start
 # failing; after a few failures re-arm and re-join the presentation
@@ -219,13 +510,7 @@ async def _pump(chat_id):
                     fails = 0
                     print(f"Screen share heal attempt for {chat_id}: {e}")
                     try:
-                        await ghost.play(chat_id, _arm_stream())
-                        # pytgcalls caches presentation state in
-                        # _presentations; after a server-side teardown
-                        # (e.g. admin mute) a plain re-join would no-op.
-                        # Drop the cache entry so the join really runs.
-                        ghost._presentations.discard(chat_id)
-                        await ghost._join_presentation(chat_id, True)
+                        await _join_presentation_safe(ghost, chat_id)
                     except Exception as e2:
                         print(f"Screen share heal failed: {e2}")
                 await sleep(0.5)
@@ -298,13 +583,16 @@ async def start(chat_id):
     _load_frame()
 
     # 1. Arm the external screen/speaker sources on the active call.
-    #    In pytgcalls 4.x play() also joins the presentation connection
-    #    when a screen source is present.
-    await ghost.play(chat_id, _arm_stream())
+    #    This is done through the binding directly instead of play():
+    #    pytgcalls' play() joins the presentation itself when a screen
+    #    source is present, and that join is exactly what the server
+    #    refuses with PARTICIPANT_JOIN_MISSING. Keeping the two steps
+    #    apart lets the recovery run between them.
+    await _arm_sources(ghost, chat_id)
 
-    # 2. Join the presentation connection (no-op if play() already did;
-    #    kept as the explicit guarantee that screen/speaker tracks attach)
-    await ghost._join_presentation(chat_id, True)
+    # 2. Join the presentation connection (the screen/speaker tracks
+    #    attach to it). Recovers from PARTICIPANT_JOIN_MISSING.
+    await _join_presentation_safe(ghost, chat_id)
 
     # 3. Start the frame pump
     STATE[chat_id] = create_task(_pump(chat_id))
@@ -329,6 +617,15 @@ async def stop(chat_id):
         await ghost._join_presentation(chat_id, False)
     except Exception as e:
         print("Presentation leave error:", e)
+
+    # pytgcalls only sends phone.leaveGroupCallPresentation when it
+    # believes the chat is presenting (_presentations). After a failed
+    # join (or a recovery) that flag can be out of sync with the server,
+    # so the leave is also sent directly.
+    try:
+        await ghost._app.leave_presentation(chat_id)
+    except Exception:
+        pass
 
     # Clear the screen capture slot (microphone stays untouched)
     try:
