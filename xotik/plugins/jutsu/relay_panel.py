@@ -61,11 +61,24 @@ def panel_keyboard():
         Button.inline("🖥 2x Voice + Screen", b'fx:screen:on'),
         Button.inline("⏹ Stop Screen", b'fx:screen:off'),
     ])
+    # Sync trim between the microphone channel and the presentation
+    # speaker channel. The far end sums the two, so a mismatch is comb
+    # filtered - that is the "echo". The offset is in 48 kHz samples.
     rows.append([
+        Button.inline("Sync", b'fx:none'),
+        Button.inline("◄", b'fx:sync:-'),
         Button.inline(
-            f"2x Mode: {screen_share.doubling_mode}",
-            b'fx:doubling',
+            f"{screen_share.SYNC_OFFSET_SAMPLES} smp "
+            f"({screen_share.SYNC_OFFSET_SAMPLES / 48.0:+.2f} ms)",
+            b'fx:none',
         ),
+        Button.inline("►", b'fx:sync:+'),
+    ])
+    rows.append([
+        Button.inline("Copy Trim", b'fx:none'),
+        Button.inline("◄", b'fx:trim:-'),
+        Button.inline(f"{screen_share.COPY_TRIM_DB:+.1f} dB", b'fx:none'),
+        Button.inline("►", b'fx:trim:+'),
     ])
     rows.append(
         [Button.inline("⏹ Stop Relay & Leave", b'fx:stop')],
@@ -89,11 +102,13 @@ def panel_text():
         f"Echo: {sm.echo_gain:.2f}  (0 = off, max 0.9)\n"
         f"Boost: {'ON' if relay_state['boost'] else 'OFF'}\n\n"
         f"Screen Share: {screen}\n"
-        f"2x Voice Mode: {screen_share.doubling_mode}\n"
         f"  screen frames sent: {st['screen_frames']}\n"
         f"  2nd-channel frames: {st['speaker_frames']}\n"
         f"  2nd-channel errors: {st['speaker_errors']}\n"
         f"  join recoveries: {st['recoveries']}\n"
+        f"Sync offset: {screen_share.SYNC_OFFSET_SAMPLES} smp "
+        f"({screen_share.SYNC_OFFSET_SAMPLES / 48.0:+.2f} ms)\n"
+        f"Copy trim: {screen_share.COPY_TRIM_DB:+.1f} dB\n"
         "Use − / + to fine-tune. Changes apply to the next audio frames."
     )
 
@@ -175,10 +190,30 @@ async def fx_panel(event):
             else "Screen share was not running",
         )
 
-    # Cycle the doubling mode (ALIGNED = raw sum, SOFT = 20ms/-3dB)
-    elif data == 'fx:doubling':
-        mode = screen_share.cycle_doubling()
-        await event.answer(f"2x mode: {mode}")
+
+    # Sync offset between the two channels, in 48 kHz samples
+    elif data == 'fx:sync:+':
+        screen_share.set_sync_offset(
+            screen_share.SYNC_OFFSET_SAMPLES
+            + screen_share.SYNC_OFFSET_STEP
+        )
+
+    elif data == 'fx:sync:-':
+        screen_share.set_sync_offset(
+            screen_share.SYNC_OFFSET_SAMPLES
+            - screen_share.SYNC_OFFSET_STEP
+        )
+
+    # Level trim of the copied channel
+    elif data == 'fx:trim:+':
+        screen_share.set_copy_trim(
+            screen_share.COPY_TRIM_DB + screen_share.COPY_TRIM_STEP
+        )
+
+    elif data == 'fx:trim:-':
+        screen_share.set_copy_trim(
+            screen_share.COPY_TRIM_DB - screen_share.COPY_TRIM_STEP
+        )
 
     # Stop the relay and leave all VCs
     elif data == 'fx:stop':

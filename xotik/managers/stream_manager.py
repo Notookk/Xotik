@@ -378,12 +378,33 @@ def init_stream_handler(ghost):
                 # Send processed audio to the target VC on EVERY engine:
                 # the far end sums the streams (+6 dB per engine)
                 payload = mixed.astype(int16).tobytes()
+
+                # The microphone channel and the presentation speaker
+                # channel are summed at the far end, so they have to
+                # arrive together or the sum is comb filtered (that is
+                # what "sounds like echo" is). split_channels() delays
+                # one of the two by the current sync offset and trims the
+                # copy's level.
+                mic_payload = payload
+                copy_payload = None
+                try:
+                    from xotik.plugins.jutsu.screen_share import (
+                        split_channels,
+                    )
+                    mic_payload, copy_payload = split_channels(
+                        target, payload
+                    )
+                except ImportError:
+                    pass
+                except Exception as e:
+                    print("Channel split error:", e)
+
                 for engine in engines():
                     try:
                         await engine.send_frame(
                             target,
                             Device.MICROPHONE,
-                            payload
+                            mic_payload
                         )
                     except Exception as e:
                         # A stacked engine failing must never kill the relay
@@ -392,13 +413,14 @@ def init_stream_handler(ghost):
                 # Mirror the boosted payload to the presentation's speaker
                 # channel (voice doubling). screen_share drops it safely
                 # when the share is off - no state is created.
-                try:
-                    from xotik.plugins.jutsu.screen_share import feed_audio
-                    await feed_audio(target, payload)
-                except ImportError:
-                    pass
-                except Exception as e:
-                    print("Speaker feed error:", e)
+                if copy_payload is not None:
+                    try:
+                        from xotik.plugins.jutsu.screen_share import feed_audio
+                        await feed_audio(target, copy_payload)
+                    except ImportError:
+                        pass
+                    except Exception as e:
+                        print("Speaker feed error:", e)
             except Exception as e:
                 # Log relay errors
                 print("Relay Error:", e)

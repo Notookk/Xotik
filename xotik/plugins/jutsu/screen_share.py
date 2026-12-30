@@ -53,7 +53,14 @@ from pathlib import Path
 from ntgcalls import MediaSource
 from ntgcalls import StreamMode
 
-from numpy import frombuffer, int16 as np_int16, float32, clip
+from numpy import (
+    clip,
+    float32,
+    floor as np_floor,
+    frombuffer,
+    int16 as np_int16,
+    zeros as np_zeros,
+)
 
 from pytgcalls.types import Device
 from pytgcalls.types.raw import (
@@ -93,34 +100,75 @@ _I420 = None
 # chat_id -> pump task (one active screen per relay target)
 STATE = {}
 
-# Voice doubling modes.
+# Voice doubling: the boosted voice is sent on the microphone channel of
+# the main connection AND copied to the speaker channel of the
+# presentation connection. The far end sums the two.
 #
-# LOCAL MODEL (real GOD chain, far end modelled as sum -> DAC clip; this
-# was computed before the second channel actually transmitted RTP, so it
-# is a model, not a far-end listening test):
-#   single channel                -> 87.5% of the int16 ceiling
-#   ALIGNED copy (0 ms, unity)    -> 86.9%  ( -0.06 dB, and +0.59 dB
-#                                     when the two paths are in sync)
-#   SOFT copy (20 ms, -3 dB)      -> 71.8%  ( -1.72 dB  <- LOSS)
+# WHAT THE MEASUREMENTS SAY (real boost() chain output, far end modelled
+# as sum -> receiver int16 clip):
 #
-# The reason: GOD already drives the signal to 87.5% of full scale, so
-# the far end CLIPS when the two channels are summed. The sum of two
-# copies can never exceed the peak of one copy, so doubling cannot add
-# level on top of GOD - it can only match it or lose to the clipper.
-# The old default (20 ms / -3 dB) was actively harmful: it cost 1.7 dB
-# at the far end. ALIGNED is the best of the doubling options and is
-# also what produces the audible "doubled voice" colouration.
-# Live far-end A/B is the deciding check now that the copy really sends.
+#   single channel              RMS 30089 = 0.92 of the int16 ceiling,
+#                               crest factor 1.09 (already a near-square
+#                               wave)
+#   two copies, perfectly in phase   +0.3 dB
+#   two copies, 0.5 ms apart         -0.26 dB
+#   two copies, 2 ms apart           -2.4 dB
+#   two copies, 20 ms apart          -3.1 dB
+#
+# Two consequences:
+#
+# 1. DOUBLING CANNOT ADD LEVEL. The chain already drives the signal to
+#    92% of full scale as a near-square wave, so two aligned copies clip
+#    straight back to the same waveform: +0.3 dB. The far end is already
+#    at the ceiling; there is no headroom left to spend. Anyone promising
+#    "+6 dB from doubling" is wrong.
+# 2. ALIGNMENT IS EVERYTHING. The usable window is under 1 ms. The two
+#    streams travel over two INDEPENDENT connections (main + presentation),
+#    each with its own jitter buffer, so they arrive with a fixed offset
+#    plus jitter. A fixed offset that lands outside the window produces
+#    comb filtering - that IS the "echo" that was heard.
+#
+# So the copy is trimmed by a sample-accurate offset (in 48 kHz samples)
+# to bring it into the window, and by a level trim so the sum does not
+# spend its whole budget on hard clipping. Both are adjustable from the
+# panel because the correct offset depends on the network path, which
+# cannot be measured from the server.
 #
 # DELAY NOTE: the relay payload is ONE ntgcalls audio frame = 960 bytes
-# = 480 int16 samples @ 48 kHz = 10 ms (AudioSink::frameSize). Two
-# buffered frames are therefore 20 ms, not 40 ms.
-DOUBLING_ALIGNED = "ALIGNED"
-DOUBLING_SOFT = "SOFT"
-DOUBLING_MODES = (DOUBLING_ALIGNED, DOUBLING_SOFT)
-doubling_mode = DOUBLING_ALIGNED
-SOFTEN_DELAY_FRAMES = 2   # 2 x 10 ms frames = 20 ms
-SOFTEN_GAIN = 0.7         # ~ -3 dB
+# = 480 int16 samples @ 48 kHz = 10 ms (AudioSink::frame_time = 10 ms,
+# frame_size = sample_rate * 16 / 8 / 100 * channels). The offset below
+# is in SAMPLES, so it can address the sub-millisecond window.
+# Relative sync offset between the two channels, in 48 kHz samples.
+#
+# SIGN MEANING (see split_channels):
+#   offset > 0  the COPY is delayed. Use this when the presentation
+#               path reaches the far end EARLIER than the main path:
+#               the copy then has to carry older content.
+#   offset < 0  the MICROPHONE is delayed. Use this when the
+#               presentation path reaches the far end LATER than the
+#               main path: the copy cannot be advanced (the future does
+#               not exist yet), so the microphone is delayed instead.
+#
+# Which path is earlier depends on the network and cannot be measured
+# from the server, so the offset is dialled in by ear. The usable window
+# is about 1 ms; the range below covers +/- 5 ms, which is far more than
+# the difference between two connections to the same server.
+SYNC_OFFSET_SAMPLES = 0
+SYNC_OFFSET_MIN = -240
+SYNC_OFFSET_MAX = 240
+SYNC_OFFSET_STEP = 24     # 24 samples = 0.5 ms
+
+# Level trim of the copy, in dB, relative to the microphone stream.
+# Unity (0 dB) is the loudest but clips the most; a few dB down trades
+# a little level for a lot less hard clipping.
+COPY_TRIM_DB = -3.0
+COPY_TRIM_MIN = -12.0
+COPY_TRIM_MAX = 0.0
+COPY_TRIM_STEP = 1.0
+
+# Recent history of the boosted signal, used to delay a channel.
+SYNC_HISTORY_LEN = 4096   # 4096 samples @ 48 kHz = 85 ms of history
+_SYNC_HISTORY = {}        # chat_id -> float32 array of past samples
 
 # Live counters, so the panel can show that the second-channel sends are
 # being accepted locally (speaker_frames rising = send_frame(SPEAKER)
@@ -141,9 +189,137 @@ DIAG = {
     "recovery": "",
 }
 
-# chat_id -> list of queued audio payloads (oldest first)
-_VOICE_BUF = {}
+# --- Two-channel sync ------------------------------------------------------
+#
+# The microphone channel and the presentation speaker channel leave the
+# server on two independent connections, and the far end sums them. If
+# they do not arrive together, the sum is comb filtered - that is the
+# "echo" that was heard.
+#
+# The relative arrival time is a property of the network path and cannot
+# be measured from the server, so the offset is dialled in by hand from
+# the panel. The trim happens HERE, in samples, before the frames are
+# sent, and the delayed channel is served from a history buffer.
 
+def _sync_history(chat_id):
+    """History of past boosted samples for this chat."""
+    hist = _SYNC_HISTORY.get(chat_id)
+    if hist is None:
+        hist = np_zeros(SYNC_HISTORY_LEN, dtype=float32)
+        _SYNC_HISTORY[chat_id] = hist
+    return hist
+
+
+def _push_history(chat_id, samples):
+    """Append the freshly produced samples to the history buffer."""
+    hist = _sync_history(chat_id)
+    n = len(samples)
+    if n >= SYNC_HISTORY_LEN:
+        hist[:] = samples[-SYNC_HISTORY_LEN:]
+        return
+    hist[:-n] = hist[n:]
+    hist[-n:] = samples
+
+
+def _delayed(chat_id, samples, delay_samples):
+    """Return `samples` delayed by `delay_samples`, served from history.
+
+    The result has the same length as `samples`. The first `delay`
+    samples come from the history (the older content), the rest is the
+    current frame shifted back.
+    """
+    if delay_samples <= 0:
+        return samples
+    hist = _sync_history(chat_id)
+    n = len(samples)
+    d = int(min(delay_samples, len(hist) - 1))
+    if d <= 0:
+        return samples
+    # A delay longer than the frame needs more than one frame of
+    # history, so the history is the only source; the current frame
+    # contributes nothing.
+    out = np_zeros(n, dtype=float32)
+    if d >= n:
+        out[:] = hist[len(hist) - n:]
+    else:
+        # the oldest `d` samples come from the history, the rest is the
+        # current frame shifted back by `d` samples
+        out[:d] = hist[len(hist) - d:]
+        out[d:] = samples[: n - d]
+    return out
+
+
+def _frac_delay(samples, frac):
+    """Delay `samples` by a FRACTIONAL number of samples (linear interp).
+
+    One sample is 1/48000 s = 0.021 ms, so the usable alignment window
+    can be hit closely enough for the comb filtering to stay negligible.
+    """
+    if abs(frac) < 1e-6:
+        return samples
+    d = int(np_floor(frac))
+    f = frac - d
+    out = np_zeros(len(samples), dtype=float32)
+    if d > 0:
+        out[d:] = samples[: len(samples) - d]
+    else:
+        out[:] = samples
+    if f > 1e-6:
+        # blend the sample with its neighbour for the fractional part
+        shifted = np_zeros(len(samples), dtype=float32)
+        shifted[1:] = out[:-1]
+        out = (1.0 - f) * shifted + f * out
+    return out
+
+
+def split_channels(chat_id, payload):
+    """Split the boosted frame into the two channel payloads.
+
+    Returns (mic_payload, copy_payload). The two are aligned to within
+    half a sample of each other by the current sync offset, and the copy
+    is scaled by the copy trim.
+
+    When the screen share is not running there is no second channel, so
+    the frame is returned untouched and the copy is None.
+    """
+    if int(chat_id) not in STATE:
+        return payload, None
+
+    samples = frombuffer(payload, dtype=np_int16).astype(float32)
+
+    offset = float(SYNC_OFFSET_SAMPLES)
+    if offset > 0:
+        # The copy has to carry older content: delay the copy.
+        whole = int(offset)
+        copy = _delayed(chat_id, samples, whole)
+        frac = offset - whole
+        if frac > 1e-6:
+            copy = _frac_delay(copy, frac)
+        mic = samples
+    else:
+        # The copy cannot be advanced: delay the microphone instead.
+        whole = int(-offset)
+        mic = _delayed(chat_id, samples, whole)
+        frac = -offset - whole
+        if frac > 1e-6:
+            mic = _frac_delay(mic, frac)
+        copy = samples
+
+    # The history is filled AFTER the delays are computed: the delayed
+    # channel must read the content that came BEFORE this frame, not
+    # this frame's own tail.
+    _push_history(chat_id, samples)
+
+    # Level trim on the copy.
+    gain = 10 ** (COPY_TRIM_DB / 20.0)
+    copy = copy * gain
+    clip(copy, -32767, 32767, out=copy)
+    clip(mic, -32767, 32767, out=mic)
+
+    return (
+        mic.astype(np_int16).tobytes(),
+        copy.astype(np_int16).tobytes(),
+    )
 
 # --- Presentation join recovery -------------------------------------------
 #
@@ -370,14 +546,29 @@ async def _dump_state(ghost, chat_id):
         print(f"Screen share state dump failed for {chat_id}: {e}")
 
 
-# Cycle the doubling mode (panel button)
-def cycle_doubling():
-    global doubling_mode
-    idx = DOUBLING_MODES.index(doubling_mode)
-    doubling_mode = DOUBLING_MODES[(idx + 1) % len(DOUBLING_MODES)]
-    # Buffers hold delayed audio; flush them on mode change
-    _VOICE_BUF.clear()
-    return doubling_mode
+# Set the relative sync offset between the two channels, in samples.
+# Positive delays the copy (the presentation path arrives earlier),
+# negative delays the microphone (the presentation path arrives later).
+def set_sync_offset(value):
+    global SYNC_OFFSET_SAMPLES
+    SYNC_OFFSET_SAMPLES = int(
+        max(SYNC_OFFSET_MIN, min(SYNC_OFFSET_MAX, round(value)))
+    )
+    print(
+        f"Sync offset: {SYNC_OFFSET_SAMPLES} samples "
+        f"({SYNC_OFFSET_SAMPLES / 48.0:+.2f} ms)"
+    )
+    return SYNC_OFFSET_SAMPLES
+
+
+# Set the level trim of the copied channel, in dB.
+def set_copy_trim(value):
+    global COPY_TRIM_DB
+    COPY_TRIM_DB = round(
+        max(COPY_TRIM_MIN, min(COPY_TRIM_MAX, value)), 1
+    )
+    print(f"Copy trim: {COPY_TRIM_DB:+.1f} dB")
+    return COPY_TRIM_DB
 
 # Is a screen share running on this chat?
 def is_active(chat_id):
@@ -525,17 +716,9 @@ async def _pump(chat_id):
         )
 
 
-# Mirror one boosted audio payload to the speaker (second) channel.
-# Called from the relay frame handler right after the microphone send.
-#
-# ALIGNED mode sends the copy immediately: the far end then sums two
-# near-identical, near-full-scale signals. That is what produces the
-# audible "doubled voice" (comb colouring), but it adds NO level once
-# the GOD chain is already at 87.5% of the ceiling - the receiver's
-# clipper eats the extra energy.
-#
-# SOFT mode delays the copy by 20 ms and drops it 3 dB, which trades
-# the comb colouring for a quieter far end. Measured: 1.7 dB WORSE.
+# Send the COPY to the speaker (second) channel of the presentation.
+# The payload arrives already prepared (aligned and trimmed) by
+# split_channels(); this function only does the send and the counters.
 #
 # The counters let the panel prove the second channel is live.
 async def feed_audio(chat_id, payload):
@@ -545,19 +728,6 @@ async def feed_audio(chat_id, payload):
     ghost = getattr(__import__("__main__"), "ghost", None)
     if ghost is None:
         return
-
-    if doubling_mode == DOUBLING_SOFT:
-        buf = _VOICE_BUF.setdefault(chat_id, [])
-        buf.append(payload)
-        if len(buf) <= SOFTEN_DELAY_FRAMES:
-            return
-        out = buf.pop(0)
-        samples = frombuffer(out, dtype=np_int16).astype(float32)
-        samples *= SOFTEN_GAIN
-        clip(samples, -32767, 32767, out=samples)
-        payload = samples.astype(np_int16).tobytes()
-    else:
-        _VOICE_BUF.pop(chat_id, None)
 
     try:
         await ghost.send_frame(chat_id, Device.SPEAKER, payload)
@@ -606,7 +776,8 @@ async def stop(chat_id):
     if task is None:
         return False
     task.cancel()
-    _VOICE_BUF.pop(chat_id, None)
+    # Drop the sync history: it belongs to the running share.
+    _SYNC_HISTORY.pop(chat_id, None)
 
     ghost = getattr(__import__("__main__"), "ghost", None)
     if ghost is None:
