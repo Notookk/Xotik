@@ -10,10 +10,15 @@ from core.session_store import has_session, set_session, clear_session
 # Import Telethon client and session utilities
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
+from telethon.tl.functions.auth import ResendCodeRequest
 from telethon.errors.rpcerrorlist import (
+    ApiIdInvalidError,
+    FloodWaitError,
     SessionPasswordNeededError,
     PhoneCodeInvalidError,
-    PhoneCodeExpiredError
+    PhoneCodeExpiredError,
+    PhoneNumberFloodError,
+    PhoneNumberInvalidError
 )
 
 # Import the owner's user ID
@@ -23,7 +28,8 @@ from core import owner
 login_state = {
     "step": None,   # None -> "phone" -> "code" -> ("password") -> done
     "client": None, # Telethon client used for the login handshake
-    "phone": None
+    "phone": None,
+    "phone_code_hash": None  # needed to resend the code
 }
 
 
@@ -36,7 +42,9 @@ async def finish_login(event, client):
     await client.disconnect()
 
     # Reset the login state
-    login_state.update(step=None, client=None, phone=None)
+    login_state.update(
+        step=None, client=None, phone=None, phone_code_hash=None
+    )
 
     # Confirm without ever showing the session string
     await event.reply(
@@ -46,16 +54,74 @@ async def finish_login(event, client):
     )
 
 
+# Human-readable description of where Telegram delivered the code
+def _code_destination(sent_code):
+    kind = type(sent_code.type).__name__
+    if kind == "SentCodeTypeApp":
+        return (
+            "inside the Telegram APP of the account you are logging in "
+            "(no SMS is sent when Telegram is already installed anywhere)"
+        )
+    if kind == "SentCodeTypeSms":
+        return "by SMS to the phone number"
+    if kind == "SentCodeTypeFragmentSms":
+        return "by SMS (fragment.com number)"
+    if kind == "SentCodeTypeCall":
+        return "by an automated phone CALL"
+    if kind == "SentCodeTypeFlashCall":
+        return (
+            "by a flash call (missed call; the code is the caller's "
+            "last digits)"
+        )
+    if kind == "SentCodeTypeMissedCall":
+        return (
+            "by a MISSED CALL from the number shown; the code is its "
+            "last digits"
+        )
+    if kind in ("SentCodeTypeEmailCode", "SentCodeTypeSetUpEmailRequired"):
+        return "by EMAIL (this account requires an email code)"
+    if kind in ("SentCodeTypeSmsPhrase", "SentCodeTypeSmsWord"):
+        return (
+            "as a WORD/PHRASE code shown IN THE TELEGRAM APP of the "
+            "account (only a hint was sent by SMS)"
+        )
+    return f"as {kind}"
+
+
+# Ask Telegram to deliver the code again (SMS fallback)
+async def _resend_by_sms(event):
+    client = login_state["client"]
+    try:
+        sent = await client(
+            ResendCodeRequest(
+                phone_number=login_state["phone"],
+                phone_code_hash=login_state["phone_code_hash"],
+                reason="RESEND_CODE_FALLBACK",
+            )
+        )
+    except Exception as e:
+        return await event.reply(f"Resend failed: {e}")
+    login_state["phone_code_hash"] = sent.phone_code_hash
+    await event.reply(
+        "Code sent again - " + _code_destination(sent) + ".\n"
+        "Send the code here (digits only is fine)."
+    )
+
+
 # Bot command: /login — start the interactive login flow
 @XotikBot(pattern=rf"^\{handler}login(?![A-Za-z])")
 async def login_start(event):
     # Reject if a login is already in progress
     if login_state["step"] is not None:
-        return await event.reply("A login is already in progress. Finish it or send /cancel.")
+        return await event.reply(
+            "A login is already in progress. Finish it or send /cancel."
+        )
 
     # Reject if a session already exists
     if has_session():
-        return await event.reply("A session already exists. Use /logout first to replace it.")
+        return await event.reply(
+            "A session already exists. Use /logout first to replace it."
+        )
 
     # First step: collect the phone number
     login_state["step"] = "phone"
@@ -81,7 +147,9 @@ async def login_cancel(event):
         await client.disconnect()
 
     # Reset the login state
-    login_state.update(step=None, client=None, phone=None)
+    login_state.update(
+        step=None, client=None, phone=None, phone_code_hash=None
+    )
     await event.reply("Login cancelled.")
 
 
@@ -125,17 +193,67 @@ async def login_router(event):
 
         try:
             # Request the login code from Telegram
-            await client.send_code_request(text)
-        except Exception as e:
-            # Bad phone number or flood: abort cleanly
+            sent = await client.send_code_request(text)
+        except PhoneNumberInvalidError:
             await client.disconnect()
-            login_state.update(step=None, client=None, phone=None)
+            login_state.update(
+                step=None, client=None, phone=None, phone_code_hash=None
+            )
+            return await event.reply(
+                "That phone number is not valid. Check the country code "
+                "and start again with /login."
+            )
+        except ApiIdInvalidError:
+            await client.disconnect()
+            login_state.update(
+                step=None, client=None, phone=None, phone_code_hash=None
+            )
+            return await event.reply(
+                "Telegram rejected api_id/api_hash. Fix the values in "
+                ".env and restart the bot."
+            )
+        except PhoneNumberFloodError:
+            await client.disconnect()
+            login_state.update(
+                step=None, client=None, phone=None, phone_code_hash=None
+            )
+            return await event.reply(
+                "Telegram has blocked code requests for this number for "
+                "24 hours (too many requests). Wait a day, then try again."
+            )
+        except FloodWaitError as e:
+            await client.disconnect()
+            login_state.update(
+                step=None, client=None, phone=None, phone_code_hash=None
+            )
+            return await event.reply(
+                f"Flood limit: wait {e.seconds} seconds and start again "
+                "with /login."
+            )
+        except Exception as e:
+            # Anything else: abort cleanly
+            await client.disconnect()
+            login_state.update(
+                step=None, client=None, phone=None, phone_code_hash=None
+            )
             return await event.reply(f"Could not send the code: {e}")
 
         # Remember the client and move to the code step
         login_state["client"] = client
+        login_state["phone_code_hash"] = sent.phone_code_hash
         login_state["step"] = "code"
-        await event.reply("Code sent by Telegram. Send the login code here.")
+        await event.reply(
+            "Code sent - " + _code_destination(sent) + ".\n\n"
+            "If it says APP and you never see a code, reply with the "
+            "single word: sms\n"
+            "That forces Telegram to resend it as an SMS instead.\n\n"
+            "Send the code here (digits only is fine)."
+        )
+
+    elif step == "code" and text.lower() == "sms":
+        # Force a resend through SMS: codes often go silently to the
+        # Telegram app when the account is logged in elsewhere
+        await _resend_by_sms(event)
 
     elif step == "code":
         # Delete the owner's message containing the code (chat hygiene)
