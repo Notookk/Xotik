@@ -1,10 +1,10 @@
 # Import environment variable handling and dotenv support
-from os import environ, remove
+from os import environ
 from dotenv import load_dotenv
 
 # Import Telethon client libraries
 from telethon import TelegramClient
-from telethon.sessions import StringSession
+from telethon.sessions import MemorySession, StringSession
 
 # Import the current version
 from __version__ import __version__
@@ -48,22 +48,12 @@ def _read_session2():
         return path.read_text().strip()
     return None
 
-# Always create the bot client (local bot session file "xotik").
-# If the session file is corrupt or from an incompatible version
-# (SQLite schema mismatch), discard it and retry: the bot re-authenticates
-# from the token automatically, so nothing is lost.
-def _make_bot_client():
-    try:
-        return TelegramClient("xotik", api_id, api_hash)
-    except Exception:
-        for stale in ("xotik.session", "xotik.session-journal"):
-            try:
-                remove(stale)
-            except OSError:
-                pass
-        return TelegramClient("xotik", api_id, api_hash)
-
-xotik_bot = _make_bot_client()
+# Always create the bot client with an IN-MEMORY session.
+# The bot authenticates from bot_token in .env on every start, so it has
+# nothing to persist. No SQLite file means no "database is locked" crash
+# on startup, no stale/corrupt schema to clean up, and the bot can never
+# keep running with an old session from a previous token.
+xotik_bot = TelegramClient(MemorySession(), api_id, api_hash)
 
 # Create the user client ONLY if a local session exists (/login flow).
 # This stays None until the owner completes /login and restarts the bot.
