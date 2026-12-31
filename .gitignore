@@ -14,5 +14,6 @@ xotik.session-journal
 # Ignore the local user session store (full account key)
 sessions/
 
-# Relay group memory (runtime data, machine-local)
+# Legacy relay group memory: seeded into Mongo on first run, kept as the
+# fallback when the database is unreachable (runtime data, machine-local)
 relay_groups.json
