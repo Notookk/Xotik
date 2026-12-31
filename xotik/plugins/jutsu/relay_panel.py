@@ -61,18 +61,19 @@ def panel_keyboard():
         Button.inline("🖥 2x Voice + Screen", b'fx:screen:on'),
         Button.inline("⏹ Stop Screen", b'fx:screen:off'),
     ])
-    # Sync trim between the microphone channel and the presentation
-    # speaker channel. The far end sums the two, so a mismatch is comb
-    # filtered - that is the "echo". The offset is in 48 kHz samples.
+    # Sync between the two voices. The far-end gap can be tens of ms,
+    # so there are coarse (10 ms) and fine (1 ms) steps. The offset is
+    # in 48 kHz samples.
     rows.append([
         Button.inline("Sync", b'fx:none'),
-        Button.inline("◄", b'fx:sync:-'),
+        Button.inline("◀◀", b'fx:sync:--'),
+        Button.inline("◀", b'fx:sync:-'),
         Button.inline(
-            f"{screen_share.SYNC_OFFSET_SAMPLES} smp "
-            f"({screen_share.SYNC_OFFSET_SAMPLES / 48.0:+.2f} ms)",
+            f"{screen_share.SYNC_OFFSET_SAMPLES / 48.0:+.1f} ms",
             b'fx:none',
         ),
-        Button.inline("►", b'fx:sync:+'),
+        Button.inline("▶", b'fx:sync:+'),
+        Button.inline("▶▶", b'fx:sync:++'),
     ])
     rows.append([
         Button.inline("Copy Trim", b'fx:none'),
@@ -200,17 +201,30 @@ async def fx_panel(event):
         )
 
 
-    # Sync offset between the two channels, in 48 kHz samples
-    elif data == 'fx:sync:+':
+    # Sync offset between the two voices, in 48 kHz samples:
+    # coarse = 10 ms per tap, fine = 1 ms per tap
+    elif data == 'fx:sync:++':
         screen_share.set_sync_offset(
             screen_share.SYNC_OFFSET_SAMPLES
-            + screen_share.SYNC_OFFSET_STEP
+            + screen_share.SYNC_OFFSET_STEP_COARSE
         )
 
     elif data == 'fx:sync:-':
         screen_share.set_sync_offset(
             screen_share.SYNC_OFFSET_SAMPLES
-            - screen_share.SYNC_OFFSET_STEP
+            - screen_share.SYNC_OFFSET_STEP_FINE
+        )
+
+    elif data == 'fx:sync:--':
+        screen_share.set_sync_offset(
+            screen_share.SYNC_OFFSET_SAMPLES
+            - screen_share.SYNC_OFFSET_STEP_COARSE
+        )
+
+    elif data == 'fx:sync:+':
+        screen_share.set_sync_offset(
+            screen_share.SYNC_OFFSET_SAMPLES
+            + screen_share.SYNC_OFFSET_STEP_FINE
         )
 
     # Level trim of the copied channel

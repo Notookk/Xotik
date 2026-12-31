@@ -156,13 +156,17 @@ _STARTING = set()
 #               not exist yet), so the microphone is delayed instead.
 #
 # Which path is earlier depends on the network and cannot be measured
-# from the server, so the offset is dialled in by ear. The usable window
-# is about 1 ms; the range below covers +/- 5 ms, which is far more than
-# the difference between two connections to the same server.
+# from the server, so the offset is dialled in by ear. LIVE TESTS show
+# the gap between the two voices can be LARGE - tens of milliseconds,
+# because the presentation connection is joined separately and its
+# jitter buffer runs on its own clock. The old +-5 ms range could never
+# close that. The range below covers +/- 150 ms, and the panel has
+# coarse (10 ms) and fine (1 ms) steps.
 SYNC_OFFSET_SAMPLES = 0
-SYNC_OFFSET_MIN = -240
-SYNC_OFFSET_MAX = 240
-SYNC_OFFSET_STEP = 24     # 24 samples = 0.5 ms
+SYNC_OFFSET_MIN = -7200   # -150 ms
+SYNC_OFFSET_MAX = 7200    # +150 ms
+SYNC_OFFSET_STEP_FINE = 48    # 48 samples  = 1 ms
+SYNC_OFFSET_STEP_COARSE = 480  # 480 samples = 10 ms
 
 # Level trim of the copy, in dB, relative to the microphone stream.
 # Unity (0 dB) is the loudest but clips the most; a few dB down trades
@@ -172,8 +176,10 @@ COPY_TRIM_MIN = -12.0
 COPY_TRIM_MAX = 0.0
 COPY_TRIM_STEP = 1.0
 
-# Recent history of the boosted signal, used to delay a channel.
-SYNC_HISTORY_LEN = 4096   # 4096 samples @ 48 kHz = 85 ms of history
+# Recent history of the boosted signal, used to delay a channel. Must
+# cover the largest positive offset (the copy can only be delayed by
+# content we still have; 16384 samples = 341 ms of history).
+SYNC_HISTORY_LEN = 16384
 _SYNC_HISTORY = {}        # chat_id -> float32 array of past samples
 
 # Live counters, so the panel can show that the second-channel sends are
