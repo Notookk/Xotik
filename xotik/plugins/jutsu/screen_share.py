@@ -55,12 +55,15 @@ from ntgcalls import StreamMode
 
 from numpy import (
     clip,
+    concatenate as np_concatenate,
     float32,
     floor as np_floor,
     frombuffer,
+    maximum as np_maximum,
     int16 as np_int16,
     zeros as np_zeros,
 )
+from numpy.random import default_rng as np_random
 
 from pytgcalls.types import Device
 from pytgcalls.types.raw import (
@@ -193,6 +196,194 @@ STATS = {
     "recoveries": 0,
 }
 
+# --- Sync Probe: CLOSED-LOOP measurement of the far-end gap ---------------
+#
+# The panel offset is an open-loop guess: nothing ever measured what the
+# far end actually hears. The probe measures it:
+#
+#   1. Two DIFFERENT white-noise bursts (quiet) go out in the same
+#      frames: burst A on the microphone channel, burst B on the
+#      presentation speaker channel.
+#   2. The relay's target-call recording delivers INCOMING frames
+#      (Direction.INCOMING / PLAYBACK): the group-call mix as this
+#      account receives it, which contains our own two channels.
+#   3. Cross-correlation of the mix against A and against B gives the
+#      two arrival latencies. Their DIFFERENCE is the far-end gap,
+#      measured, with the correct sign - no more guessing.
+#   4. The bursts leave THROUGH the current sync offset (the same delay
+#      split_channels applies), so the measured gap is the RESIDUAL.
+#      probe_apply() subtracts it from the offset in use - which makes
+#      the loop iterative: probe -> apply -> probe again shows ~0.
+#
+# Sign convention (same as the manual offset, see split_channels):
+#   gap > 0  the copy arrives LATE  -> offset NEGATIVE (mic delayed)
+#   gap < 0  the copy arrives EARLY -> offset POSITIVE (copy delayed)
+
+# Bursts: 1.0 s of noise each at 10% amplitude - clearly audible blip,
+# nowhere near clipping, and the two seeds make them uncorrelated.
+PROBE_LEN = 48000
+PROBE_AMP = int(0.1 * 32767)
+PROBE_FRAME = 480
+
+# Correlation templates (int16 originals; PROBE holds float32 copies to
+# send). Rebuilt on every probe.
+PROBE_BURST_A = None
+PROBE_BURST_B = None
+
+# Plausible one-way latency span to search, in ms. The full-burst
+# template peaks far above noise, so the window only needs an upper
+# bound; the low end is 0 (a channel can legitimately be first).
+PROBE_SPAN_MS = (0, 1500)
+
+# How much returning audio to collect after the bursts end (1.5 s).
+PROBE_TAIL = 72000
+
+PROBE = {
+    "armed": False,
+    "burst_a": None,
+    "burst_b": None,
+    "pos": 0,
+    "recv": [],
+    "recv_len": 0,
+}
+
+# The probe keeps its own delay history, so probing never disturbs the
+# relay's per-chat history buffers.
+_PROBE_CHAT = "__probe__"
+# Human-readable result of the last probe (shown in the panel).
+PROBE_RESULT = None
+
+
+def _probe_burst(seed):
+    r = np_random(seed)
+    return (r.standard_normal(PROBE_LEN) * PROBE_AMP).astype(np_int16)
+
+
+# Arm a probe. The relay frame path serves probe payloads from the next
+# frame on; probe_stop() aborts without analysing.
+def probe_start():
+    global PROBE_BURST_A, PROBE_BURST_B
+    if PROBE["armed"]:
+        return False
+    _SYNC_HISTORY.pop(_PROBE_CHAT, None)
+    a = _probe_burst(12345)
+    b = _probe_burst(67890)
+    PROBE_BURST_A = a
+    PROBE_BURST_B = b
+    PROBE.update(
+        armed=True,
+        burst_a=a.astype(float32),
+        burst_b=b.astype(float32),
+        pos=0,
+        recv=[],
+        recv_len=0,
+    )
+    return True
+
+
+def probe_stop():
+    PROBE.update(
+        armed=False, burst_a=None, burst_b=None, pos=0,
+        recv=[], recv_len=0,
+    )
+
+
+# Payloads for the current relay frame while a probe is armed. These
+# REPLACE the normal payloads (silence afterwards), so the returning
+# mix contains only the bursts inside the capture window. The bursts
+# leave through the CURRENT sync offset (same delay as split_channels),
+# so a measured gap is always the residual after the offset in use.
+def _probe_frame():
+    n = PROBE_FRAME
+    remaining = PROBE_LEN - PROBE["pos"]
+    if remaining <= 0:
+        z = np_zeros(n, dtype=np_int16)
+        return z.tobytes(), z.tobytes()
+    take = min(n, remaining)
+    a = PROBE["burst_a"][PROBE["pos"]:PROBE["pos"] + take]
+    b = PROBE["burst_b"][PROBE["pos"]:PROBE["pos"] + take]
+    PROBE["pos"] += take
+    if take < n:
+        pad = np_zeros(n - take, dtype=np_int16)
+        a = np_concatenate([a, pad])
+        b = np_concatenate([b, pad])
+    # the stored bursts are float32; the wire format is int16
+    mic = a.astype(float32)
+    copy = b.astype(float32)
+    offset = float(SYNC_OFFSET_SAMPLES)
+    if offset > 0:
+        copy = _delayed(_PROBE_CHAT, copy, int(offset))
+    elif offset < 0:
+        mic = _delayed(_PROBE_CHAT, mic, int(-offset))
+    _push_history(_PROBE_CHAT, a.astype(float32))
+    return (
+        clip(mic, -32767, 32767).astype(np_int16).tobytes(),
+        clip(copy, -32767, 32767).astype(np_int16).tobytes(),
+    )
+
+
+# True once the bursts are out and the tail window is full.
+def probe_capture_done():
+    return (
+        PROBE["armed"]
+        and PROBE["pos"] >= PROBE_LEN
+        and PROBE["recv_len"] >= PROBE_LEN + PROBE_TAIL
+    )
+
+
+# Called from the relay handler for INCOMING frames while armed.
+def probe_collect(update):
+    for frame in update.frames:
+        samples = frombuffer(frame.frame, dtype=np_int16)
+        PROBE["recv"].append(samples.astype(float32))
+        PROBE["recv_len"] += len(samples)
+
+
+# Analyse: find each burst's arrival latency in the returned mix.
+# Returns (latency_a, latency_b, gap_samples) or None when a burst is
+# not found (recording off / too much other audio).
+def probe_analyse():
+    from numpy import argmax as np_argmax
+    from numpy import correlate as np_correlate
+
+    mix = np_concatenate(PROBE["recv"])
+    probe_stop()
+
+    # Correlate against the FULL bursts: a shorter template makes the
+    # correlation a plateau (any alignment fully inside the burst
+    # correlates strongly) and the argmax drifts with noise. The full
+    # template peaks at exactly one lag - the burst start.
+    ta = PROBE_BURST_A.astype(float32)
+    tb = PROBE_BURST_B.astype(float32)
+    lo, hi = PROBE_SPAN_MS
+    start = lo * 48
+    span = min(hi * 48, len(mix) - len(ta))
+    if span <= start:
+        return None
+    seg = mix[:span + len(ta)]
+    ca = np_correlate(seg, ta, mode="valid")
+    cb = np_correlate(seg, tb, mode="valid")
+    # valid mode: ca[k] pairs seg[k+j] with ta[j], so the burst begins
+    # at mix position k - the latency IS the index. Restrict the search
+    # to the plausible window (also kills any below-floor noise peaks).
+    ca[:start] = 0.0
+    ca[span:] = 0.0
+    cb[:start] = 0.0
+    cb[span:] = 0.0
+    ia = int(np_argmax(ca))
+    ib = int(np_argmax(cb))
+    return ia, ib, ib - ia
+
+
+# Turn the measurement into the panel offset. The bursts already left
+# through the offset in use, so the measured gap is the RESIDUAL:
+# new offset = current offset - residual (sign per the block above).
+# Returns the applied offset in samples.
+def probe_apply(gap_samples):
+    offset = SYNC_OFFSET_SAMPLES - int(gap_samples)
+    set_sync_offset(offset)
+    return SYNC_OFFSET_SAMPLES
+
 # Diagnostics of the last presentation-join failure and of what the
 # recovery did about it. Shown in the FX panel and printed to the log, so
 # a live test tells us WHICH hypothesis was actually true.
@@ -208,10 +399,12 @@ DIAG = {
 # they do not arrive together, the sum is comb filtered - that is the
 # "echo" that was heard.
 #
-# The relative arrival time is a property of the network path and cannot
-# be measured from the server, so the offset is dialled in by hand from
-# the panel. The trim happens HERE, in samples, before the frames are
-# sent, and the delayed channel is served from a history buffer.
+# The relative arrival time depends on the network and on each
+# connection's jitter buffer, so it cannot be computed in advance - but
+# it CAN be measured: the Sync Probe (PROBE block above) sends
+# distinguishable bursts on the two channels and cross-correlates the
+# returning mix. probe_apply() turns that measurement into the sync
+# offset with the correct sign, automatically.
 
 def _sync_history(chat_id):
     """History of past boosted samples for this chat."""
@@ -244,15 +437,18 @@ def _delayed(chat_id, samples, delay_samples):
         return samples
     hist = _sync_history(chat_id)
     n = len(samples)
-    d = int(min(delay_samples, len(hist) - 1))
+    # The largest delay that still has a FULL frame available in the
+    # history: the output needs hist positions len-d .. len-d+n-1.
+    d = int(min(delay_samples, len(hist) - n))
     if d <= 0:
         return samples
-    # A delay longer than the frame needs more than one frame of
-    # history, so the history is the only source; the current frame
-    # contributes nothing.
     out = np_zeros(n, dtype=float32)
     if d >= n:
-        out[:] = hist[len(hist) - n:]
+        # The whole output frame comes from history: it is the frame
+        # that ended exactly d samples before this one. (The old code
+        # read hist[-n:] here, which is always just the PREVIOUS frame
+        # - every delay >= one frame collapsed to exactly 480 samples.)
+        out[:] = hist[len(hist) - d : len(hist) - d + n]
     else:
         # the oldest `d` samples come from the history, the rest is the
         # current frame shifted back by `d` samples

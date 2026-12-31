@@ -84,6 +84,9 @@ def panel_keyboard():
     rows.append(
         [Button.inline("⏹ Stop Relay & Leave", b'fx:stop')],
     )
+    rows.append(
+        [Button.inline("🎯 Auto-Sync Probe (measures the gap)", b'fx:probe')],
+    )
     return rows
 
 
@@ -110,6 +113,7 @@ def panel_text():
         f"Sync offset: {screen_share.SYNC_OFFSET_SAMPLES} smp "
         f"({screen_share.SYNC_OFFSET_SAMPLES / 48.0:+.2f} ms)\n"
         f"Copy trim: {screen_share.COPY_TRIM_DB:+.1f} dB\n"
+        f"Last probe: {screen_share.PROBE_RESULT or 'not run'}\n"
         "Use − / + to fine-tune. Changes apply to the next audio frames."
     )
 
@@ -237,6 +241,53 @@ async def fx_panel(event):
         screen_share.set_copy_trim(
             screen_share.COPY_TRIM_DB - screen_share.COPY_TRIM_STEP
         )
+
+    # Auto-Sync Probe: measures the far-end gap and applies it.
+    # Answer first (the probe takes ~3 s), run it in the background,
+    # then edit this panel with the result when it finishes.
+    elif data == 'fx:probe':
+        if screen_share.PROBE["armed"]:
+            await event.answer("A probe is already running", alert=True)
+            return
+        try:
+            screen_share.probe_start()
+        except Exception as e:
+            await event.answer(f"Probe failed: {e}", alert=True)
+            return
+        await event.answer("Probing... ~3 seconds of silence")
+        async def _run_probe():
+            from asyncio import sleep as _sleep
+            result = None
+            for _ in range(120):   # up to 12 s
+                await _sleep(0.1)
+                if screen_share.probe_capture_done():
+                    result = screen_share.probe_analyse()
+                    break
+            if result is None:
+                screen_share.PROBE_RESULT = (
+                    "failed - no echo captured (is the target "
+                    "recording on? /relay starts it automatically)"
+                )
+                print("Sync probe: no returning audio captured")
+                return
+            lat_a, lat_b, gap = result
+            applied = screen_share.probe_apply(gap)
+            screen_share.PROBE_RESULT = (
+                f"mic {lat_a/48:.0f} ms | copy {lat_b/48:.0f} ms "
+                f"| gap {gap/48:+.1f} ms -> offset "
+                f"{applied/48:+.1f} ms"
+            )
+            print("Sync probe:", screen_share.PROBE_RESULT)
+            # refresh the panel the owner is looking at
+            try:
+                await event.edit(
+                    panel_text(), buttons=panel_keyboard()
+                )
+            except Exception:
+                pass
+        from asyncio import create_task
+        create_task(_run_probe())
+        return
 
     # Stop the relay and leave all VCs
     elif data == 'fx:stop':

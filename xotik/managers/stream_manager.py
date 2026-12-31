@@ -336,6 +336,14 @@ def init_stream_handler(ghost):
 
         # Handle live audio frames for relay
         if isinstance(update, StreamFrames):
+            # Sync Probe: while armed, INCOMING frames are the
+            # returning group-call mix - collect them for analysis.
+            if update.direction is not None and str(getattr(update.direction, "name", "")) == "INCOMING":
+                from xotik.plugins.jutsu import screen_share
+                if screen_share.PROBE["armed"]:
+                    screen_share.probe_collect(update)
+                    return
+
             # Skip if relay is inactive
             if not relay_state["active"]:
                 return
@@ -349,6 +357,29 @@ def init_stream_handler(ghost):
                 return
 
             try:
+                # Sync Probe: replace the relay audio with the two
+                # bursts (mic + speaker), silence after they end.
+                from xotik.plugins.jutsu import screen_share
+                if screen_share.PROBE["armed"]:
+                    mic_payload, copy_payload = screen_share._probe_frame()
+                    for engine in engines():
+                        try:
+                            await engine.send_frame(
+                                target,
+                                Device.MICROPHONE,
+                                mic_payload,
+                            )
+                        except Exception as e:
+                            print("Probe mic send error:", e)
+                    if copy_payload is not None:
+                        try:
+                            await screen_share.feed_audio(
+                                target, copy_payload
+                            )
+                        except Exception as e:
+                            print("Probe speaker send error:", e)
+                    return
+
                 # Skip empty frame batches
                 if not update.frames:
                     return
