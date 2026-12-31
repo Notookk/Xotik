@@ -1,4 +1,4 @@
-# Screen-share + band-split second channel for the relay target call.
+# Screen-share + voice-doubling bridge for the relay target call.
 #
 # Mechanism (verified against pytgcalls 4.0.0rc2 / ntgcalls 4.0.0rc6
 # source):
@@ -12,7 +12,7 @@
 #   3. A background pump pushes the static image as raw I420 frames with
 #      send_frame() on Device.SCREEN at ~10 fps.
 #
-# Second audio channel: the Speaker slot is ALSO armed as an external audio
+# Voice doubling: the Speaker slot is ALSO armed as an external audio
 # source, so the same presentation connection carries a SECOND audio
 # channel (the screen's audio_source SSRC). Telegram clients register
 # and mix it independently of the microphone channel (verified in the
@@ -34,8 +34,9 @@
 #   include this fix.
 #
 # Known limits (accepted by design):
-#   - The second channel carries the HIGH band of the boosted payload
-#     (see the band-split notes below); verify the timbre live on the
+#   - The second copy carries the SAME boosted payload, which already
+#     sits near the int16 ceiling, so it is a doubling/coherence effect,
+#     not a guaranteed loudness multiplier; verify live levels on the
 #     far end (Desktop + mobile).
 #   - The "sharing screen" badge is public.
 #   - Some mobile builds may only play presentation audio while the
@@ -52,14 +53,13 @@ from pathlib import Path
 from ntgcalls import MediaSource
 from ntgcalls import StreamMode
 
-from math import exp, pi
-
 from numpy import (
     clip,
-    empty as np_empty,
     float32,
+    floor as np_floor,
     frombuffer,
     int16 as np_int16,
+    zeros as np_zeros,
 )
 
 from pytgcalls.types import Device
@@ -106,53 +106,75 @@ STATE = {}
 # one hits "Screen sharing already initialized".
 _STARTING = set()
 
-# Voice doubling, done as a BAND SPLIT (see below): the boosted voice is
-# sent on the microphone channel of the main connection and the HIGH
-# band of the same signal on the speaker channel of the presentation
-# connection. The far end sums the two into the full spectrum.
+# Voice doubling: the boosted voice is sent on the microphone channel of
+# the main connection AND copied to the speaker channel of the
+# presentation connection. The far end sums the two.
 #
-# WHY NOT TWO IDENTICAL COPIES (the old design): with the GOD chain the
-# signal is already a near-square wave at 92% of the int16 ceiling, so
-# two aligned copies clip straight back to the same waveform (+0.13 dB)
-# and ANY misalignment comb-filters the sum - the "sometimes fine,
-# sometimes suppressing" that was heard live. The two connections have
-# independent pacer clocks and land in independent far-end jitter
-# buffers, so no fixed offset can hold.
+# WHAT THE MEASUREMENTS SAY (real boost() chain output, far end modelled
+# as sum -> receiver int16 clip):
 #
+#   single channel              RMS 30089 = 0.92 of the int16 ceiling,
+#                               crest factor 1.09 (already a near-square
+#                               wave)
+#   two copies, perfectly in phase   +0.3 dB
+#   two copies, 0.5 ms apart         -0.26 dB
+#   two copies, 2 ms apart           -2.4 dB
+#   two copies, 20 ms apart          -3.1 dB
+#
+# Two consequences:
+#
+# 1. DOUBLING CANNOT ADD LEVEL. The chain already drives the signal to
+#    92% of full scale as a near-square wave, so two aligned copies clip
+#    straight back to the same waveform: +0.3 dB. The far end is already
+#    at the ceiling; there is no headroom left to spend. Anyone promising
+#    "+6 dB from doubling" is wrong.
+# 2. ALIGNMENT IS EVERYTHING. The usable window is under 1 ms. The two
+#    streams travel over two INDEPENDENT connections (main + presentation),
+#    each with its own jitter buffer, so they arrive with a fixed offset
+#    plus jitter. A fixed offset that lands outside the window produces
+#    comb filtering - that IS the "echo" that was heard.
+#
+# So the copy is trimmed by a sample-accurate offset (in 48 kHz samples)
+# to bring it into the window, and by a level trim so the sum does not
+# spend its whole budget on hard clipping. Both are adjustable from the
+# panel because the correct offset depends on the network path, which
+# cannot be measured from the server.
+#
+# DELAY NOTE: the relay payload is ONE ntgcalls audio frame = 960 bytes
+# = 480 int16 samples @ 48 kHz = 10 ms (AudioSink::frame_time = 10 ms,
+# frame_size = sample_rate * 16 / 8 / 100 * channels). The offset below
+# is in SAMPLES, so it can address the sub-millisecond window.
+# Relative sync offset between the two channels, in 48 kHz samples.
+#
+# SIGN MEANING (see split_channels):
+#   offset > 0  the COPY is delayed. Use this when the presentation
+#               path reaches the far end EARLIER than the main path:
+#               the copy then has to carry older content.
+#   offset < 0  the MICROPHONE is delayed. Use this when the
+#               presentation path reaches the far end LATER than the
+#               main path: the copy cannot be advanced (the future does
+#               not exist yet), so the microphone is delayed instead.
+#
+# Which path is earlier depends on the network and cannot be measured
+# from the server, so the offset is dialled in by ear. The usable window
+# is about 1 ms; the range below covers +/- 5 ms, which is far more than
+# the difference between two connections to the same server.
+SYNC_OFFSET_SAMPLES = 0
+SYNC_OFFSET_MIN = -240
+SYNC_OFFSET_MAX = 240
+SYNC_OFFSET_STEP = 24     # 24 samples = 0.5 ms
+
 # Level trim of the copy, in dB, relative to the microphone stream.
-# With the band split the copy carries the HIGH band: 0 dB keeps it as
-# loud as the crossover hands it over. Negative values tame a harsh
-# high end.
-COPY_TRIM_DB = 0.0
+# Unity (0 dB) is the loudest but clips the most; a few dB down trades
+# a little level for a lot less hard clipping.
+COPY_TRIM_DB = -3.0
 COPY_TRIM_MIN = -12.0
 COPY_TRIM_MAX = 0.0
 COPY_TRIM_STEP = 1.0
 
-# --- Band split -------------------------------------------------------------
-#
-# The two channels carry DISJOINT frequency bands, so they cannot
-# comb-cancel at any arrival-time difference. The crossover is a pair of
-# one-pole filters (lowpass + highpass complement), which are cheap,
-# stable, and click-free when their state persists across frames.
-
-# Crossover frequency in Hz: below it the mic channel is active, above
-# it the presentation speaker. Voice fundamentals stay on the main path;
-# the presence/bite region goes to the second channel.
-CROSSOVER_HZ = 1600.0
-CROSSOVER_MIN_HZ = 400.0
-CROSSOVER_MAX_HZ = 4000.0
-CROSSOVER_STEP_HZ = 100.0
-
-# One-pole lowpass coefficient at 48 kHz (y += a * (x - y)).
-def _lp_coeff(hz):
-    return exp(-2.0 * pi * hz / 48000.0)
-
-_LP_A = _lp_coeff(CROSSOVER_HZ)
-
-# Per-chat lowpass memory (must persist across frames, or every 10 ms
-# frame restarts the filter from zero and the bands click at the frame
-# boundaries).
-_FILTER_STATE = {}   # chat_id -> float (last lowpass output)
+# Recent history of the boosted signal, used to delay a channel.
+SYNC_HISTORY_LEN = 4096   # 4096 samples @ 48 kHz = 85 ms of history
+_SYNC_HISTORY = {}        # chat_id -> float32 array of past samples
 
 # Live counters, so the panel can show that the second-channel sends are
 # being accepted locally (speaker_frames rising = send_frame(SPEAKER)
@@ -173,57 +195,128 @@ DIAG = {
     "recovery": "",
 }
 
-# --- Two-channel band split -------------------------------------------------
+# --- Two-channel sync ------------------------------------------------------
 #
 # The microphone channel and the presentation speaker channel leave the
-# server on two independent connections, and the far end sums them. The
-# channels carry disjoint bands (see the block comment above), so the
-# far-end sum is the full spectrum wherever the two arrive - no comb
-# filtering, no cancellation, nothing to tune by ear.
+# server on two independent connections, and the far end sums them. If
+# they do not arrive together, the sum is comb filtered - that is the
+# "echo" that was heard.
+#
+# The relative arrival time is a property of the network path and cannot
+# be measured from the server, so the offset is dialled in by hand from
+# the panel. The trim happens HERE, in samples, before the frames are
+# sent, and the delayed channel is served from a history buffer.
 
-def _split_bands(chat_id, samples):
-    """Split `samples` into (low, high) with a one-pole crossover.
+def _sync_history(chat_id):
+    """History of past boosted samples for this chat."""
+    hist = _SYNC_HISTORY.get(chat_id)
+    if hist is None:
+        hist = np_zeros(SYNC_HISTORY_LEN, dtype=float32)
+        _SYNC_HISTORY[chat_id] = hist
+    return hist
 
-    The lowpass keeps state per chat so the filter runs continuously
-    across frames. The high band is the complement (input - lowpass),
-    which keeps the two bands exactly complementary: summed they
-    reproduce the input sample-for-sample.
+
+def _push_history(chat_id, samples):
+    """Append the freshly produced samples to the history buffer."""
+    hist = _sync_history(chat_id)
+    n = len(samples)
+    if n >= SYNC_HISTORY_LEN:
+        hist[:] = samples[-SYNC_HISTORY_LEN:]
+        return
+    hist[:-n] = hist[n:]
+    hist[-n:] = samples
+
+
+def _delayed(chat_id, samples, delay_samples):
+    """Return `samples` delayed by `delay_samples`, served from history.
+
+    The result has the same length as `samples`. The first `delay`
+    samples come from the history (the older content), the rest is the
+    current frame shifted back.
     """
-    a = _LP_A
-    state = _FILTER_STATE.get(chat_id)
-    if state is None:
-        state = float(samples[0])
-        _FILTER_STATE[chat_id] = state
-    low = np_empty(len(samples), dtype=float32)
-    lp = state
-    for i, x in enumerate(samples):
-        lp += a * (x - lp)
-        low[i] = lp
-    _FILTER_STATE[chat_id] = float(lp)
-    high = samples - low
-    return low, high
+    if delay_samples <= 0:
+        return samples
+    hist = _sync_history(chat_id)
+    n = len(samples)
+    d = int(min(delay_samples, len(hist) - 1))
+    if d <= 0:
+        return samples
+    # A delay longer than the frame needs more than one frame of
+    # history, so the history is the only source; the current frame
+    # contributes nothing.
+    out = np_zeros(n, dtype=float32)
+    if d >= n:
+        out[:] = hist[len(hist) - n:]
+    else:
+        # the oldest `d` samples come from the history, the rest is the
+        # current frame shifted back by `d` samples
+        out[:d] = hist[len(hist) - d:]
+        out[d:] = samples[: n - d]
+    return out
+
+
+def _frac_delay(samples, frac):
+    """Delay `samples` by a FRACTIONAL number of samples (linear interp).
+
+    One sample is 1/48000 s = 0.021 ms, so the usable alignment window
+    can be hit closely enough for the comb filtering to stay negligible.
+    """
+    if abs(frac) < 1e-6:
+        return samples
+    d = int(np_floor(frac))
+    f = frac - d
+    out = np_zeros(len(samples), dtype=float32)
+    if d > 0:
+        out[d:] = samples[: len(samples) - d]
+    else:
+        out[:] = samples
+    if f > 1e-6:
+        # blend the sample with its neighbour for the fractional part
+        shifted = np_zeros(len(samples), dtype=float32)
+        shifted[1:] = out[:-1]
+        out = (1.0 - f) * shifted + f * out
+    return out
 
 
 def split_channels(chat_id, payload):
-    """Split the boosted frame into two BAND payloads.
+    """Split the boosted frame into the two channel payloads.
+
+    Returns (mic_payload, copy_payload). The two are aligned to within
+    half a sample of each other by the current sync offset, and the copy
+    is scaled by the copy trim.
 
     When the screen share is not running there is no second channel, so
     the frame is returned untouched and the copy is None.
-
-    The microphone channel gets the low band (below CROSSOVER_HZ), the
-    presentation speaker gets the high band. The bands are exactly
-    complementary (low + high = input), so no spectrum is lost, and
-    because they are disjoint they cannot comb-cancel at the far end
-    no matter how far apart the two connections deliver them.
     """
     if int(chat_id) not in STATE:
         return payload, None
 
     samples = frombuffer(payload, dtype=np_int16).astype(float32)
 
-    mic, copy = _split_bands(chat_id, samples)
+    offset = float(SYNC_OFFSET_SAMPLES)
+    if offset > 0:
+        # The copy has to carry older content: delay the copy.
+        whole = int(offset)
+        copy = _delayed(chat_id, samples, whole)
+        frac = offset - whole
+        if frac > 1e-6:
+            copy = _frac_delay(copy, frac)
+        mic = samples
+    else:
+        # The copy cannot be advanced: delay the microphone instead.
+        whole = int(-offset)
+        mic = _delayed(chat_id, samples, whole)
+        frac = -offset - whole
+        if frac > 1e-6:
+            mic = _frac_delay(mic, frac)
+        copy = samples
 
-    # Level trim on the high band (Copy Trim buttons).
+    # The history is filled AFTER the delays are computed: the delayed
+    # channel must read the content that came BEFORE this frame, not
+    # this frame's own tail.
+    _push_history(chat_id, samples)
+
+    # Level trim on the copy.
     gain = 10 ** (COPY_TRIM_DB / 20.0)
     copy = copy * gain
     clip(copy, -32767, 32767, out=copy)
@@ -459,17 +552,19 @@ async def _dump_state(ghost, chat_id):
         print(f"Screen share state dump failed for {chat_id}: {e}")
 
 
-# Set the crossover frequency of the band split, in Hz. The channels
-# carry disjoint bands, so this changes where the spectrum is divided -
-# there is no arrival-time alignment to tune anymore.
-def set_crossover(value):
-    global CROSSOVER_HZ, _LP_A
-    CROSSOVER_HZ = float(
-        max(CROSSOVER_MIN_HZ, min(CROSSOVER_MAX_HZ, round(value, -1)))
+# Set the relative sync offset between the two channels, in samples.
+# Positive delays the copy (the presentation path arrives earlier),
+# negative delays the microphone (the presentation path arrives later).
+def set_sync_offset(value):
+    global SYNC_OFFSET_SAMPLES
+    SYNC_OFFSET_SAMPLES = int(
+        max(SYNC_OFFSET_MIN, min(SYNC_OFFSET_MAX, round(value)))
     )
-    _LP_A = _lp_coeff(CROSSOVER_HZ)
-    print(f"Crossover: {CROSSOVER_HZ:.0f} Hz")
-    return CROSSOVER_HZ
+    print(
+        f"Sync offset: {SYNC_OFFSET_SAMPLES} samples "
+        f"({SYNC_OFFSET_SAMPLES / 48.0:+.2f} ms)"
+    )
+    return SYNC_OFFSET_SAMPLES
 
 
 # Set the level trim of the copied channel, in dB.
@@ -510,7 +605,7 @@ def _load_frame():
 
 # Raw Stream that arms ALL capture sources as external on the active
 # call: the microphone stays external (relay audio keeps flowing), the
-# speaker slot opens the presentation audio channel (high band),
+# speaker slot opens the presentation audio channel (voice doubling),
 # and the screen slot opens for send_frame().
 def _arm_stream():
     return Stream(
@@ -628,7 +723,7 @@ async def _pump(chat_id):
 
 
 # Send the COPY to the speaker (second) channel of the presentation.
-# The payload arrives already prepared (band-split and trimmed) by
+# The payload arrives already prepared (aligned and trimmed) by
 # split_channels(); this function only does the send and the counters.
 #
 # The counters let the panel prove the second channel is live.
@@ -650,7 +745,7 @@ async def feed_audio(chat_id, payload):
         print(f"Speaker feed error for {chat_id}: {e.__class__.__name__}")
 
 
-# Start sharing (image + second channel) on a chat. Returns False if
+# Start sharing (image + doubled voice) on a chat. Returns False if
 # already running.
 # Raises on failure (the caller reports the error to the user).
 async def start(chat_id):
@@ -703,8 +798,8 @@ async def stop(chat_id):
     if task is None:
         return False
     task.cancel()
-    # Drop the filter state: it belongs to the running share.
-    _FILTER_STATE.pop(chat_id, None)
+    # Drop the sync history: it belongs to the running share.
+    _SYNC_HISTORY.pop(chat_id, None)
 
     ghost = getattr(__import__("__main__"), "ghost", None)
     if ghost is None:

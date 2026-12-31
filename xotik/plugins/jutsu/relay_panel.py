@@ -61,18 +61,18 @@ def panel_keyboard():
         Button.inline("🖥 2x Voice + Screen", b'fx:screen:on'),
         Button.inline("⏹ Stop Screen", b'fx:screen:off'),
     ])
-    # Crossover of the band split: the mic channel carries the low band,
-    # the presentation speaker the high band. Disjoint bands cannot
-    # comb-cancel at the far end at any arrival time, so there is no
-    # arrival-time offset to tune anymore.
+    # Sync trim between the microphone channel and the presentation
+    # speaker channel. The far end sums the two, so a mismatch is comb
+    # filtered - that is the "echo". The offset is in 48 kHz samples.
     rows.append([
-        Button.inline("Crossover", b'fx:none'),
-        Button.inline("◄", b'fx:xover:-'),
+        Button.inline("Sync", b'fx:none'),
+        Button.inline("◄", b'fx:sync:-'),
         Button.inline(
-            f"{screen_share.CROSSOVER_HZ:.0f} Hz",
+            f"{screen_share.SYNC_OFFSET_SAMPLES} smp "
+            f"({screen_share.SYNC_OFFSET_SAMPLES / 48.0:+.2f} ms)",
             b'fx:none',
         ),
-        Button.inline("►", b'fx:xover:+'),
+        Button.inline("►", b'fx:sync:+'),
     ])
     rows.append([
         Button.inline("Copy Trim", b'fx:none'),
@@ -106,7 +106,8 @@ def panel_text():
         f"  2nd-channel frames: {st['speaker_frames']}\n"
         f"  2nd-channel errors: {st['speaker_errors']}\n"
         f"  join recoveries: {st['recoveries']}\n"
-        f"Band split: mic < {screen_share.CROSSOVER_HZ:.0f} Hz < 2nd ch\n"
+        f"Sync offset: {screen_share.SYNC_OFFSET_SAMPLES} smp "
+        f"({screen_share.SYNC_OFFSET_SAMPLES / 48.0:+.2f} ms)\n"
         f"Copy trim: {screen_share.COPY_TRIM_DB:+.1f} dB\n"
         "Use − / + to fine-tune. Changes apply to the next audio frames."
     )
@@ -199,15 +200,17 @@ async def fx_panel(event):
         )
 
 
-    # Crossover frequency of the band split
-    elif data == 'fx:xover:+':
-        screen_share.set_crossover(
-            screen_share.CROSSOVER_HZ + screen_share.CROSSOVER_STEP_HZ
+    # Sync offset between the two channels, in 48 kHz samples
+    elif data == 'fx:sync:+':
+        screen_share.set_sync_offset(
+            screen_share.SYNC_OFFSET_SAMPLES
+            + screen_share.SYNC_OFFSET_STEP
         )
 
-    elif data == 'fx:xover:-':
-        screen_share.set_crossover(
-            screen_share.CROSSOVER_HZ - screen_share.CROSSOVER_STEP_HZ
+    elif data == 'fx:sync:-':
+        screen_share.set_sync_offset(
+            screen_share.SYNC_OFFSET_SAMPLES
+            - screen_share.SYNC_OFFSET_STEP
         )
 
     # Level trim of the copied channel
