@@ -161,21 +161,30 @@ async def fx_panel(event):
         if target is None:
             await event.answer("No active relay target.", alert=True)
             return
-        try:
-            started = await screen_share.start(target)
-            await event.answer(
-                "Screen share started" if started
-                else "Screen share already running",
-            )
-        except Exception as e:
-            # Callback alerts are limited to 200 characters: a long
-            # exception string makes the answer itself fail with
-            # MessageTooLongError, which hides the real error.
-            await event.answer(
-                f"Screen failed: {type(e).__name__}: {str(e)[:110]}",
-                alert=True,
-            )
+        if (
+            screen_share.is_active(target)
+            or target in screen_share._STARTING
+        ):
+            await event.answer("Screen share already running", alert=True)
             return
+        # Answer FIRST: Telegram invalidates the callback query id
+        # within a few seconds, and the join below is slow (network
+        # round trips, possible recovery). Answering after it made the
+        # answer itself fail with QueryIdInvalidError and the real
+        # error never reached the user. The result shows up when the
+        # panel re-renders at the bottom of the handler.
+        await event.answer("Starting screen share...")
+        try:
+            await screen_share.start(target)
+            print(f"Screen share started for {target}")
+        except Exception as e:
+            # The answer is already sent, so the error goes to the VPS
+            # log (and DIAG in the panel text) instead of an alert that
+            # would itself crash with QueryIdInvalidError.
+            print(
+                f"Screen share failed for {target}: "
+                f"{type(e).__name__}: {e}"
+            )
 
     # Stop the screen share on the relay target
     elif data == 'fx:screen:off':

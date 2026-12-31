@@ -100,6 +100,12 @@ _I420 = None
 # chat_id -> pump task (one active screen per relay target)
 STATE = {}
 
+# Chats whose start() is currently running. STATE is only filled AFTER
+# the presentation join succeeds, so without this guard a double tap on
+# the panel button starts two presentation joins at once and the second
+# one hits "Screen sharing already initialized".
+_STARTING = set()
+
 # Voice doubling, done as a BAND SPLIT (see below): the boosted voice is
 # sent on the microphone channel of the main connection and the HIGH
 # band of the same signal on the speaker channel of the presentation
@@ -649,29 +655,45 @@ async def feed_audio(chat_id, payload):
 # Raises on failure (the caller reports the error to the user).
 async def start(chat_id):
     chat_id = int(chat_id)
-    if chat_id in STATE:
+    if chat_id in STATE or chat_id in _STARTING:
         return False
+    _STARTING.add(chat_id)
     ghost = getattr(__import__("__main__"), "ghost", None)
-    if ghost is None:
-        raise RuntimeError("User session is not active")
+    try:
+        if ghost is None:
+            raise RuntimeError("User session is not active")
 
-    _load_frame()
+        _load_frame()
 
-    # 1. Arm the external screen/speaker sources on the active call.
-    #    This is done through the binding directly instead of play():
-    #    pytgcalls' play() joins the presentation itself when a screen
-    #    source is present, and that join is exactly what the server
-    #    refuses with PARTICIPANT_JOIN_MISSING. Keeping the two steps
-    #    apart lets the recovery run between them.
-    await _arm_sources(ghost, chat_id)
+        # 1. Arm the external screen/speaker sources on the active call.
+        #    This is done through the binding directly instead of play():
+        #    pytgcalls' play() joins the presentation itself when a screen
+        #    source is present, and that join is exactly what the server
+        #    refuses with PARTICIPANT_JOIN_MISSING. Keeping the two steps
+        #    apart lets the recovery run between them.
+        await _arm_sources(ghost, chat_id)
 
-    # 2. Join the presentation connection (the screen/speaker tracks
-    #    attach to it). Recovers from PARTICIPANT_JOIN_MISSING.
-    await _join_presentation_safe(ghost, chat_id)
+        # 2. Join the presentation connection (the screen/speaker tracks
+        #    attach to it). Recovers from PARTICIPANT_JOIN_MISSING and
+        #    from a presentation connection left over by an earlier
+        #    attempt ("Screen sharing already initialized").
+        try:
+            await _join_presentation_safe(ghost, chat_id)
+        except Exception as e:
+            if "already initialized" not in str(e):
+                raise
+            # ntgcalls still holds the connection from an earlier
+            # attempt while pytgcalls' _presentations says otherwise
+            # (the flag was discarded by a recovery or a restart).
+            # Tear the stale connection down and join once more.
+            await _reset_presentation(ghost, chat_id)
+            await _join_presentation_safe(ghost, chat_id)
 
-    # 3. Start the frame pump
-    STATE[chat_id] = create_task(_pump(chat_id))
-    return True
+        # 3. Start the frame pump
+        STATE[chat_id] = create_task(_pump(chat_id))
+        return True
+    finally:
+        _STARTING.discard(chat_id)
 
 
 # Stop sharing on a chat. Returns True if something was stopped.
