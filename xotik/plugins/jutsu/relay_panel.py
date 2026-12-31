@@ -30,6 +30,7 @@ import __main__
 # Import the bot client and Telethon events
 from clients import xotik_bot
 from telethon import events
+from telethon.errors import MessageNotModifiedError
 from telethon.tl.custom import Button
 
 # Step sizes and limits
@@ -92,6 +93,7 @@ def panel_keyboard():
 
 # Build the panel text with the live numeric values
 def panel_text():
+    source = getattr(__main__, "relay_source", None)
     target = getattr(__main__, "relay_target", None)
     screen = (
         "ON" if target is not None and screen_share.is_active(target)
@@ -100,6 +102,8 @@ def panel_text():
     st = screen_share.STATS
     return (
         "🎚 Relay FX Panel\n\n"
+        f"Source: {source if source is not None else '-'}\n"
+        f"Target: {target if target is not None else '-'}\n"
         f"Loudness preset: {sm.loudness_mode}\n"
         f"Bass Cut: {int(sm.SHELF_GAIN_DB)} dB  (0 = full bass, -10 = max cut)\n"
         f"Presence: {int(sm.PK_GAIN_DB)} dB  (more = more midrange bite)\n"
@@ -295,7 +299,10 @@ async def fx_panel(event):
         target = getattr(__main__, "relay_target", None)
         from xotik.plugins.jutsu.shadow_clone import _teardown
         left = await _teardown(source, target)
-        await event.edit(f"Relay stopped. Left VCs: `{', '.join(left) or 'none'}`", buttons=None)
+        try:
+            await event.edit(f"Relay stopped. Left VCs: `{', '.join(left) or 'none'}`", buttons=None)
+        except MessageNotModifiedError:
+            pass
         return
 
     else:

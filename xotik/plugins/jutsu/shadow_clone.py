@@ -18,6 +18,7 @@ from clients import xotik, xotik_bot
 
 # Import Telethon events and inline buttons
 from telethon import events
+from telethon.errors import MessageNotModifiedError
 from telethon.tl.custom import Button
 
 # Import PyTgCalls media and recording types
@@ -26,8 +27,8 @@ from pytgcalls.types import MediaStream, ExternalMedia, RecordStream
 # Import audio configuration parameters
 from pytgcalls.types.raw import AudioParameters
 
-# Import the FX panel
-from xotik.plugins.jutsu.relay_panel import show_fx_panel
+# Import the FX panel text/keyboard (the panel is edited in place)
+from xotik.plugins.jutsu.relay_panel import panel_keyboard, panel_text
 
 # Import the persistent group memory and the screen-share bridge
 from xotik.plugins.jutsu.relay_store import GROUPS, PENDING, remember
@@ -114,6 +115,23 @@ def _role_from_data(data):
     return None
 
 
+# True while a picker-triggered relay start is running (double-tap guard)
+_RELAY_STARTING = False
+
+
+# Edit a bot message without failing on a no-op edit.
+# Telegram rejects edits that change nothing with MessageNotModifiedError
+# (e.g. a double-tapped list button or a retried callback). Treat that as
+# success so the bot does not print an error for a harmless tap.
+async def _edit_quiet(target, text, buttons=None):
+    try:
+        await target.edit(text, buttons=buttons)
+    except MessageNotModifiedError:
+        pass
+    except Exception as e:
+        print("Relay edit error:", e)
+
+
 # Best-effort group name lookup through the user account
 async def _chat_name(chat_id):
     try:
@@ -138,7 +156,15 @@ async def _start_relay(carrier, source, target):
             "User session is not active. Use /login, then restart the bot."
         )
 
-    await carrier.respond("Establishing relay...")
+    # Keep the whole start in ONE message: edit the picker message in
+    # place for a button callback, or reply once for the /relay command.
+    # The final edit turns that same message into the FX panel, so the
+    # bot no longer sends extra "Establishing..." / "Activated" messages.
+    if getattr(carrier, "query", None) is not None:
+        status = carrier
+        await _edit_quiet(status, "Establishing relay...")
+    else:
+        status = await carrier.respond("Establishing relay...")
 
     # NOTE on AUDIO above: the first AudioParameters argument is the
     # SAMPLE RATE, not an Opus bitrate. 48000 Hz mono is the required
@@ -161,7 +187,8 @@ async def _start_relay(carrier, source, target):
             await engine.play(target, MediaStream(ExternalMedia.AUDIO, AUDIO))
 
     except Exception as e:
-        return await carrier.respond(f"Error: {e}")
+        await _edit_quiet(status, f"Error: {e}")
+        return
 
     # Activate relay between source and target
     start_relay(source, target)
@@ -175,14 +202,9 @@ async def _start_relay(carrier, source, target):
     remember("source", source, await _chat_name(source))
     remember("target", target, await _chat_name(target))
 
-    # Confirm relay activation
-    await carrier.respond(
-        f"Live Relay Activated\n\nSource: `{source}`\nTarget: `{target}`"
-    )
-
-    # Show the live FX control panel (loudness / bass / echo / boost /
-    # screen share / stop)
-    await show_fx_panel(carrier)
+    # Turn the same message into the live FX control panel (loudness /
+    # bass / echo / boost / screen share / stop)
+    await _edit_quiet(status, panel_text(), buttons=panel_keyboard())
 
 
 # Bot command: /relay <source_chat_id> <target_chat_id>
@@ -205,8 +227,14 @@ async def live_vc_fight(event):
 # Picker callbacks: tap SOURCE then TARGET; both set -> relay starts
 @xotik_bot.on(events.CallbackQuery(pattern=b'^relay:(src|tgt):'))
 async def relay_pick(event):
+    global _RELAY_STARTING
     if event.original_update.user_id != owner:
         return
+
+    # A double-tap on the last group can arrive after the relay has
+    # already started; do not overwrite the new FX panel with a list.
+    if _RELAY_STARTING:
+        return await event.answer("Relay is starting...")
 
     _, short, cid = event.data.decode().split(":")
     role = "source" if short == "src" else "target"
@@ -221,13 +249,11 @@ async def relay_pick(event):
         )
         # Swap the panel to the other role's list so the next tap is
         # one button away
-        try:
-            await event.edit(
-                relay_list_text(other),
-                buttons=relay_list_buttons(other),
-            )
-        except Exception:
-            pass
+        await _edit_quiet(
+            event,
+            relay_list_text(other),
+            buttons=relay_list_buttons(other),
+        )
         return
 
     source = PENDING["source"]
@@ -235,8 +261,12 @@ async def relay_pick(event):
     PENDING["source"] = None
     PENDING["target"] = None
 
-    await event.answer()
-    await _start_relay(event, source, target)
+    _RELAY_STARTING = True
+    try:
+        await event.answer()
+        await _start_relay(event, source, target)
+    finally:
+        _RELAY_STARTING = False
 
 
 # Inert picker label buttons
@@ -256,13 +286,11 @@ async def relay_open_list(event):
         return await event.answer("Unknown list.")
 
     await event.answer()
-    try:
-        await event.edit(
-            relay_list_text(role),
-            buttons=relay_list_buttons(role),
-        )
-    except Exception as e:
-        print("Relay list edit error:", e)
+    await _edit_quiet(
+        event,
+        relay_list_text(role),
+        buttons=relay_list_buttons(role),
+    )
 
 
 # Back button: return to the top-level Source/Target menu
@@ -272,10 +300,11 @@ async def relay_back(event):
         return
 
     await event.answer()
-    try:
-        await event.edit(RELAY_USAGE, buttons=relay_menu_buttons())
-    except Exception as e:
-        print("Relay back edit error:", e)
+    await _edit_quiet(
+        event,
+        RELAY_USAGE,
+        buttons=relay_menu_buttons(),
+    )
 
 
 # Bot command: /relayboost — make sure boost is ON for the live relay
